@@ -15,6 +15,6 @@ $exe="$release/ModForgeStudio-$version-win-x64.exe"
 Copy-Item -LiteralPath "$check/publish/ModForgeStudio.exe" -Destination $exe -Force
 $process=Start-Process -FilePath $exe -WorkingDirectory $check -ArgumentList '--verify','generated' -PassThru -Wait -WindowStyle Hidden
 if($process.ExitCode -ne 0 -or (Get-Content "$check/generated/result.txt" -Raw) -ne 'PASS'){throw "Self-test failed in $check"}
-Copy-Item -LiteralPath "$check/generated/VeinHarvest.mfs" -Destination $release -Force
+Copy-Item -LiteralPath "$check/generated/PocketOrder.mfs" -Destination $release -Force
 Write-Output "Verified $exe"
 Write-Output "CheckRoot=$check/generated"

@@ -26,8 +26,7 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Blueprint.Changed += () => { dirty = true; TitleBar(); };
-        SetProject(verification ? project : ModProject.Mining(), null);
-        Report("连锁采集示例  ·  在生存模式潜行挖掘矿石，沿同种矿石自动扩展。");
+        SetProject(verification ? project : ModProject.Organizer(), null);
     }
 
     void Report(string text)
@@ -54,9 +53,9 @@ public partial class MainWindow : Window
     void Examples(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (var sample in new[] { ModProject.Mining(), new ModProject() })
+        foreach (var sample in new[] { ModProject.Organizer(), ModProject.Mining(), new ModProject() })
         {
-            var item = new MenuItem { Header = sample.Items.Count == 0 ? "连锁采集  ·  纯行为" : "烈焰之剑  ·  物品与模型" };
+            var item = new MenuItem { Header = sample.Id == "pocket_order" ? "一键整理背包  ·  按键与函数" : sample.Items.Count == 0 ? "连锁采集  ·  纯行为" : "烈焰之剑  ·  物品与模型" };
             item.Click += (_, _) => { if (Idle() && Leave()) { SetProject(sample, null); Report("已载入示例  ·  " + project.Name); } };
             menu.Items.Add(item);
         }
@@ -87,6 +86,7 @@ public partial class MainWindow : Window
         Blueprint.Bind(project);
         Mode(p.Behaviors.Count > 0);
         ShowItem(p.Items.FirstOrDefault());
+        Report(p.Id == "pocket_order" ? "一键整理背包   ·   默认按 R 整理主背包，保留快捷栏、装备和副手。" : "已载入项目  ·  " + p.Name);
     }
     void ShowItem(ModItem? item)
     {

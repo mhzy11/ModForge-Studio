@@ -1,0 +1,122 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace ModForgeStudio;
+
+public partial class BlueprintView
+{
+    int group;
+    static readonly NodeKind[][] LibraryGroups = [
+        [NodeKind.SortBag,NodeKind.Call,NodeKind.Message,NodeKind.Experience,NodeKind.Chain],
+        [NodeKind.CanSort,NodeKind.HasSpace,NodeKind.HandEmpty,NodeKind.HealthBelow,NodeKind.Sneaking,NodeKind.Survival,NodeKind.Ore,NodeKind.Logs],
+        [NodeKind.Set,NodeKind.Add,NodeKind.Flip,NodeKind.Compare]
+    ];
+    void GroupClick(object sender, RoutedEventArgs e) => ShowLibrary(int.Parse((string)((Button)sender).Tag));
+    void ShowLibrary(int index)
+    {
+        group = index;
+        VariablesButton.Content = $"变量管理    ·    {project.Variables.Count}";
+        var buttons = new[] { ActionGroup, ConditionGroup, VariableGroup };
+        for (int i = 0; i < buttons.Length; i++)
+            buttons[i].Foreground = i == group ? ColorOf("#FFAA70") : ColorOf("#B4BDCB");
+        Library.Children.Clear();
+        foreach (var kind in LibraryGroups[index])
+        {
+            bool needsBlock = kind is NodeKind.Chain or NodeKind.Ore or NodeKind.Logs;
+            var button = new Button
+            {
+                Content = FlowNode.Label(kind),
+                Tag = kind,
+                Style = (Style)FindResource("NodeButton"),
+                IsEnabled = flow != null && (!needsBlock || flow.Entry.Kind == NodeKind.BlockBroken)
+            };
+            button.Click += Add;
+            Library.Children.Add(button);
+        }
+    }
+    void NewFunction(object sender, RoutedEventArgs e)
+    {
+        if (Problem == "") Create(new Behavior { Name = "新函数", Nodes = [new() { Kind = NodeKind.Function, Id = 1, X = 42, Y = 55 }] });
+    }
+    void ManageVariables(object sender, RoutedEventArgs e)
+    {
+        if (Problem != "") return;
+        var dialog = new VariableDialog(Window.GetWindow(this), project);
+        dialog.ShowDialog();
+        if (!dialog.Modified) return;
+        ShowLibrary(group);
+        if (selected != null) SelectNode(selected);
+        Edited();
+    }
+    IEnumerable<FlowVariable> Compatible(FlowNode n) => project.Variables.Where(v =>
+        n.Kind == NodeKind.Flip ? v.Flag : n.Kind != NodeKind.Add || !v.Flag);
+
+    void ShowParameters(FlowNode n)
+    {
+        Parameters.Children.Clear();
+        void Apply(Action update)
+        {
+            if (Problem != "") return;
+            update(); RefreshList(); SelectNode(n); Edited();
+        }
+        Button ButtonFor(string label)
+        {
+            var button = new Button { Content = label, Style = (Style)FindResource("Solid"), Margin = new Thickness(0, 6, 0, 0) };
+            Parameters.Children.Add(button);
+            return button;
+        }
+        void Option(string label, Action action) => ButtonFor(label).Click += (_, _) => Apply(action);
+        void Menu<T>(string label, IEnumerable<T> values, Func<T, string> display, Action<T> pick)
+        {
+            var b = ButtonFor(label + "   ▾");
+            b.Click += (_, _) =>
+            {
+                var menu = new ContextMenu { PlacementTarget = b, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, MaxHeight = 360 };
+                foreach (var v in values)
+                {
+                    var mi = new MenuItem { Header = new TextBlock { Text = display(v), Foreground = SystemColors.MenuTextBrush } };
+                    mi.Click += (_, _) => Apply(() => pick(v));
+                    menu.Items.Add(mi);
+                }
+                menu.IsOpen = true;
+            };
+        }
+        if (n.Kind == NodeKind.KeyPressed)
+        {
+            Menu("绑定按键    " + (char)n.Key, Enumerable.Range(65, 26), k => ((char)k).ToString(), k => n.Key = k);
+        }
+        if (n.Kind == NodeKind.Call)
+        {
+            var target = project.Function(n.Target);
+            Menu(target?.Name ?? "选择函数", project.Behaviors.Where(b => b.IsFunction && b != flow),
+                b => b.Name + "   #" + b.Entry.Target, b => n.Target = b.Entry.Target);
+            if (target != null) ButtonFor("打开函数   →").Click += (_, _) => { if (Problem == "") ShowFlow(target); };
+        }
+        if (n.Kind == NodeKind.SortBag)
+        {
+            Option(n.Merge ? "合并堆叠   ·   开" : "合并堆叠   ·   关", () => n.Merge = !n.Merge);
+            Option(n.ByCount ? "数量降序   ⇄" : "物品 ID 升序   ⇄", () => n.ByCount = !n.ByCount);
+        }
+        if (!n.UsesVariable) return;
+        var v = project.Variables.FirstOrDefault(x => x.Name == n.Variable);
+        Menu(v?.Name ?? "选择变量", Compatible(n), x => x.ToString(), x => { n.Variable = x.Name; if (x.Flag) n.Value = 0; });
+        if (n.Kind == NodeKind.Flip) return;
+        if (n.Kind == NodeKind.Compare) Menu("比较    " + FlowNode.Operators[n.Comparison], Enumerable.Range(0, 6), i => FlowNode.Operators[i], i => n.Comparison = i);
+        if (v?.Flag == true) { Option(n.Value == 1 ? "真   ·   1" : "假   ·   0", () => n.Value = 1 - n.Value); return; }
+        Parameters.Children.Add(new TextBlock { Text = n.Kind == NodeKind.Add ? "增量（可为负数）" : "整数值", Style = (Style)FindResource("Caption") });
+        var box = new TextBox { Text = n.Value.ToString(), MaxLength = 7 };
+        box.TextChanged += (_, _) =>
+        {
+            if (!int.TryParse(box.Text, out int x) || x is < -999999 or > 999999)
+            {
+                numberError = "请输入 -999999 到 999999 之间的整数。";
+                InputError.Text = numberError;
+                return;
+            }
+            numberError = "";
+            InputError.Text = ModProject.ValidName(FlowName.Text) ? "" : "请输入行为名称。";
+            n.Value = x; Edited(); Draw();
+        };
+        Parameters.Children.Add(box);
+    }
+}

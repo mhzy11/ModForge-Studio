@@ -131,5 +131,61 @@ internal static class Verification
         var v1 = JsonSerializer.Deserialize<ModProject>("""{"Format":1,"Name":"Old","Id":"old_mod"}""")!;
         v1.Validate();
         Require(v1.Behaviors.Count == 0);
+        var bag = ModProject.Organizer();
+        bag.Save(Path.Combine(root, "PocketOrder.mfs"));
+        bag = ModProject.Read(Path.Combine(root, "PocketOrder.mfs"));
+        window.SetProject(bag, null);
+        rootPanel.Measure(size);
+        rootPanel.Arrange(new Rect(size));
+        rootPanel.UpdateLayout();
+        var bagImage = new RenderTargetBitmap(1260, 760, 96, 96, PixelFormats.Pbgra32);
+        bagImage.Render(rootPanel);
+        File.WriteAllBytes(Path.Combine(root, "organizer.png"), Textures.Encode(bagImage));
+        var flows = (ListBox)board.FindName("Flows");
+        flows.SelectedIndex = 1;
+        Require(((TextBlock)board.FindName("NodeTitle")).Text == "函数入口");
+        flows.SelectedIndex = 0;
+        Require(((TextBlock)board.FindName("NodeTitle")).Text == "按键按下");
+        var varDialog = new VariableDialog(null, bag);
+        Require(((TextBox)varDialog.FindName("VariableName")).Text == "sorts");
+        foreach (var loader in Enum.GetValues<Loader>())
+        {
+            bag.Loader = loader;
+            Exporter.Write(bag, root);
+        }
+        void Reject(Action action)
+        {
+            try { action(); throw new InvalidOperationException("Invalid graph accepted"); }
+            catch (InvalidDataException) { }
+        }
+        var fn = bag.Behaviors[1];
+        fn.Enabled = false;
+        Reject(() => bag.ValidateSymbols(true));
+        fn.Enabled = true;
+        fn.Nodes[1].Kind = NodeKind.Call;
+        fn.Nodes[1].Target = 1;
+        Reject(() => bag.ValidateSymbols(true));
+        fn.Nodes[1].Kind = NodeKind.SortBag;
+        bag.Variables[0].Flag = true;
+        Reject(() => bag.ValidateSymbols(true));
+        bag.Variables[0].Flag = false;
+        bag.Behaviors.Add(ModProject.Organizer().Behaviors[0]);
+        Reject(() => bag.ValidateSymbols(true));
+        bag.Behaviors.RemoveAt(2);
+        bag.Id = "logic_test";
+        bag.Behaviors[0].Entry.Key = 71;
+        bag.Variables.Add(new() { Name = "check", Flag = true, PerPlayer = false });
+        fn.Nodes[1].Next = 3;
+        fn.Nodes.AddRange([
+            new(){Id=3,Kind=NodeKind.Flip,Variable="check",Next=4},
+            new(){Id=4,Kind=NodeKind.Compare,Variable="check",Value=1,Next=5,Otherwise=6},
+            new(){Id=5,Kind=NodeKind.Set,Variable="sorts",Value=10,Next=6},
+            new(){Id=6,Kind=NodeKind.HandEmpty,Next=7},
+            new(){Id=7,Kind=NodeKind.HasSpace,Next=8},
+            new(){Id=8,Kind=NodeKind.HealthBelow,Next=9},
+            new(){Id=9,Kind=NodeKind.Experience,Amount=1}]);
+        bag.Behaviors.Add(Behavior.Welcome());
+        bag.Behaviors.Add(Behavior.Vein());
+        foreach (var loader in Enum.GetValues<Loader>()) { bag.Loader = loader; Exporter.Write(bag, root); }
     }
 }

@@ -3,7 +3,11 @@ using System.Text.Json.Serialization;
 namespace ModForgeStudio;
 
 [JsonConverter(typeof(JsonStringEnumConverter<NodeKind>))]
-public enum NodeKind { BlockBroken, Joined, Sneaking, Survival, Ore, Logs, Chain, Message, Experience }
+public enum NodeKind
+{
+    BlockBroken, Joined, Sneaking, Survival, Ore, Logs, Chain, Message, Experience,
+    KeyPressed, Function, Call, SortBag, CanSort, HandEmpty, HasSpace, HealthBelow, Set, Add, Compare, Flip
+}
 
 public sealed class FlowNode
 {
@@ -15,6 +19,15 @@ public sealed class FlowNode
     public int? Otherwise { get; set; }
     public int Amount { get; set; } = 16;
     public bool Diagonal { get; set; }
+    public int Key { get; set; } = 82;
+    public int Target { get; set; }
+    public string Variable { get; set; } = "";
+    public int Value { get; set; }
+    public int Comparison { get; set; }
+    public static readonly string[] Operators = ["==", "!=", ">", ">=", "<", "<="];
+    public bool Merge { get; set; } = true;
+    public bool ByCount { get; set; }
+    [JsonIgnore] public bool UsesVariable => Kind is NodeKind.Set or NodeKind.Add or NodeKind.Compare or NodeKind.Flip;
     public string Text { get; set; } = "你好，{player}！";
 
     public static string Label(NodeKind kind) => kind switch
@@ -28,10 +41,22 @@ public sealed class FlowNode
         NodeKind.Chain => "连锁采集",
         NodeKind.Message => "发送提示",
         NodeKind.Experience => "给予经验",
+        NodeKind.KeyPressed => "按键按下",
+        NodeKind.Function => "函数入口",
+        NodeKind.Call => "调用函数",
+        NodeKind.SortBag => "整理背包",
+        NodeKind.CanSort => "可整理背包",
+        NodeKind.HandEmpty => "主手为空",
+        NodeKind.HasSpace => "背包有空位",
+        NodeKind.HealthBelow => "生命值低于",
+        NodeKind.Set => "设置变量",
+        NodeKind.Add => "增减变量",
+        NodeKind.Compare => "比较变量",
+        NodeKind.Flip => "切换开关",
         _ => throw new InvalidDataException("未知节点。")
     };
-    [JsonIgnore] public bool Event => Kind is NodeKind.BlockBroken or NodeKind.Joined;
-    [JsonIgnore] public bool Condition => Kind is NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs;
+    [JsonIgnore] public bool Event => Kind is NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function;
+    [JsonIgnore] public bool Condition => Kind is NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
     [JsonIgnore] public string Title => Label(Kind);
     [JsonIgnore]
     public string Summary => Kind switch
@@ -43,6 +68,18 @@ public sealed class FlowNode
         NodeKind.Logs => "minecraft:logs",
         NodeKind.Sneaking => "检查玩家姿态",
         NodeKind.Survival => "检查游戏模式",
+        NodeKind.KeyPressed => $"键盘   [ {(char)Key} ]",
+        NodeKind.Function => "共享调用者的变量",
+        NodeKind.Call => "选择目标函数",
+        NodeKind.SortBag => (ByCount ? "数量优先" : "物品 ID") + (Merge ? " · 合并堆叠" : " · 保留堆叠"),
+        NodeKind.CanSort => "空光标 · 无外部容器",
+        NodeKind.HandEmpty => "主手物品栏",
+        NodeKind.HasSpace => "检查 27 格主背包",
+        NodeKind.HealthBelow => $"生命值 < {Amount}",
+        NodeKind.Set => $"{Variable} = {Value}",
+        NodeKind.Add => $"{Variable} += {Value}",
+        NodeKind.Flip => $"! {Variable}",
+        NodeKind.Compare => $"{Variable} {Operators[Comparison]} {Value}",
         _ => "服务端事件"
     };
 }
@@ -53,7 +90,8 @@ public sealed class Behavior
     public bool Enabled { get; set; } = true;
     public List<FlowNode> Nodes { get; set; } = [];
     [JsonIgnore] public FlowNode Entry => Nodes.Single(n => n.Event);
-    [JsonIgnore] public string Detail => (Enabled ? "" : "已停用 · ") + Entry.Title;
+    [JsonIgnore] public bool IsFunction => Entry.Kind == NodeKind.Function;
+    [JsonIgnore] public string Detail => (Enabled ? "" : "已停用 · ") + (IsFunction ? "ƒ  自定义函数" : Entry.Title + (Entry.Kind == NodeKind.KeyPressed ? " · " + (char)Entry.Key : ""));
     public static Behavior Vein() => new()
     {
         Nodes = [
@@ -85,8 +123,10 @@ public sealed class Behavior
             if (n.Amount is < 1 or > 64 || string.IsNullOrWhiteSpace(n.Text) || n.Text.Length > 120 || n.Text.Any(char.IsControl))
                 throw new InvalidDataException("数值须为 1–64，提示文字须为 1–120 个字符。");
             if (n.Otherwise != null && !n.Condition) throw new InvalidDataException("只有条件节点可以连接否分支。");
-            if (Entry.Kind == NodeKind.Joined && n.Kind is NodeKind.Ore or NodeKind.Logs or NodeKind.Chain)
-                throw new InvalidDataException("玩家加入事件没有方块信息。");
+            if (Entry.Kind != NodeKind.BlockBroken && n.Kind is NodeKind.Ore or NodeKind.Logs or NodeKind.Chain)
+                throw new InvalidDataException("只有方块破坏事件提供方块信息。");
+            if (n.Key is < 65 or > 90 || n.Comparison is < 0 or > 5 || n.Value is < -999999 or > 999999 || n.Variable == null || n.Target is < 0 or > 100000)
+                throw new InvalidDataException("按键、变量或函数参数无效。");
         }
         var done = new HashSet<int>();
         var visiting = new HashSet<int>();

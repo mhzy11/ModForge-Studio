@@ -9,6 +9,7 @@ public static class Exporter
     public static string Write(ModProject p, string parent)
     {
         p.Validate();
+        p.ValidateSymbols(true);
         foreach (var behavior in p.Behaviors) behavior.Check(building: true);
         bool events = p.Behaviors.Any(b => b.Enabled);
         if (!events && p.Items.Count == 0) throw new InvalidDataException("请启用至少一个行为或添加物品。");

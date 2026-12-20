@@ -5,6 +5,7 @@
   <TextBlock Text="项目名称"/><TextBox x:Name="ProjectName" MaxLength="64" Margin="0,5,0,14"/>
   <TextBlock Text="模组 ID"/><TextBox x:Name="ModId" MaxLength="48" Margin="0,5,0,14"/>
   <ListBox x:Name="Templates" SelectedIndex="0" Margin="0,0,0,10">
+   <ListBoxItem Content="一键整理背包  ·  按键与函数"/>
    <ListBoxItem Content="连锁采集  ·  纯行为蓝图"/>
    <ListBoxItem Content="入服欢迎  ·  玩家加入事件"/>
    <ListBoxItem Content="烈焰之剑  ·  物品模板"/>

@@ -8,30 +8,27 @@
   </Style>
  </UserControl.Resources>
  <Grid>
-  <Grid.ColumnDefinitions><ColumnDefinition Width="202"/><ColumnDefinition/><ColumnDefinition Width="258"/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="218"/><ColumnDefinition/><ColumnDefinition Width="258"/></Grid.ColumnDefinitions>
   <DockPanel Background="{StaticResource Panel}">
    <Border Style="{StaticResource Section}" DockPanel.Dock="Top"><DockPanel>
     <TextBlock x:Name="FlowCount" DockPanel.Dock="Right" Style="{StaticResource Minor}"/>
-    <TextBlock Text="全局行为" FontWeight="SemiBold"/>
+    <TextBlock Text="行为与函数" FontWeight="SemiBold"/>
    </DockPanel></Border>
    <StackPanel DockPanel.Dock="Top" Margin="12,10,12,3">
-    <Button Style="{StaticResource Solid}" Click="NewFlow" Content="＋   新建行为" ToolTip="选择事件入口或使用模板"/>
+    <UniformGrid Columns="2"><Button Style="{StaticResource Solid}" Click="NewFlow" Content="＋ 行为" Margin="0,0,2,0"/>
+     <Button Style="{StaticResource Solid}" Click="NewFunction" Content="＋ 函数" Margin="2,0,0,0"/></UniformGrid>
+    <Button x:Name="VariablesButton" Click="ManageVariables" Content="变量管理" Foreground="#82BAFF" Margin="0,4,0,0"/>
    </StackPanel>
    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Edge}" BorderThickness="0,1,0,0">
-    <ScrollViewer MaxHeight="338" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer MaxHeight="336" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="12,8,12,12">
-      <TextBlock Text="节点库" FontWeight="SemiBold" Margin="2,0,0,6"/>
-      <TextBlock Foreground="#70D4CF" Text="◆   条件" FontSize="12" Margin="2,4"/>
-      <UniformGrid Columns="2">
-       <Button Style="{StaticResource NodeButton}" Tag="Sneaking" Click="Add" Content="潜行" Margin="0,2,2,2"/>
-       <Button Style="{StaticResource NodeButton}" Tag="Survival" Click="Add" Content="生存" Margin="2,2,0,2"/>
-       <Button x:Name="Ore" Style="{StaticResource NodeButton}" Tag="Ore" Click="Add" Content="矿石" Margin="0,2,2,2"/>
-       <Button x:Name="Logs" Style="{StaticResource NodeButton}" Tag="Logs" Click="Add" Content="原木" Margin="2,2,0,2"/>
+      <DockPanel Margin="2,0,2,5"><TextBlock Text="节点库" FontWeight="SemiBold"/><TextBlock Text="点击添加" Style="{StaticResource Minor}" HorizontalAlignment="Right"/></DockPanel>
+      <UniformGrid Columns="3" Margin="0,0,0,5">
+       <Button x:Name="ActionGroup" Content="动作" Tag="0" Click="GroupClick"/>
+       <Button x:Name="ConditionGroup" Content="条件" Tag="1" Click="GroupClick"/>
+       <Button x:Name="VariableGroup" Content="变量" Tag="2" Click="GroupClick"/>
       </UniformGrid>
-      <TextBlock Foreground="#B19CFB" Text="▸   动作" FontSize="12" Margin="2,10,0,4"/>
-      <Button x:Name="Chain" Style="{StaticResource NodeButton}" Tag="Chain" Click="Add" Content="连锁采集"/>
-      <Button Style="{StaticResource NodeButton}" Tag="Message" Click="Add" Content="发送提示"/>
-      <Button Style="{StaticResource NodeButton}" Tag="Experience" Click="Add" Content="给予经验"/>
+      <StackPanel x:Name="Library"/>
      </StackPanel>
     </ScrollViewer>
    </Border>
@@ -72,7 +69,7 @@
     </Canvas>
     <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="320">
      <TextBlock Text="从一个游戏事件开始" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold"/>
-     <TextBlock Text="选择方块破坏或玩家加入事件，再连接条件和动作。" Style="{StaticResource Minor}" Margin="0,10,0,18" TextWrapping="Wrap" TextAlignment="Center"/>
+     <TextBlock Text="选择按键、方块破坏或玩家加入事件，再连接条件和动作。" Style="{StaticResource Minor}" Margin="0,10,0,18" TextWrapping="Wrap" TextAlignment="Center"/>
      <Button Content="新建行为" Style="{StaticResource Action}" Click="NewFlow"/>
     </StackPanel>
    </Grid>
@@ -82,10 +79,10 @@
    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel x:Name="Inspector">
      <StackPanel Margin="14,0,14,12">
-      <TextBlock Style="{StaticResource Caption}" Text="行为名称"/>
+      <TextBlock x:Name="FlowLabel" Style="{StaticResource Caption}" Text="行为名称"/>
       <TextBox x:Name="FlowName" MaxLength="64" TextChanged="Rename"/>
       <DockPanel Margin="0,9,0,0">
-       <Button DockPanel.Dock="Right" Foreground="#EE9A8F" Click="RemoveFlow" Content="删除行为"/>
+       <Button x:Name="DeleteFlow" DockPanel.Dock="Right" Foreground="#EE9A8F" Click="RemoveFlow" Content="删除行为"/>
        <Button x:Name="EnabledButton" Click="Toggle" HorizontalAlignment="Left" ToolTip="切换行为启用状态"/>
       </DockPanel>
      </StackPanel>
@@ -93,6 +90,7 @@
      <StackPanel Margin="14,14">
       <TextBlock x:Name="NodeTitle" FontWeight="SemiBold" FontSize="16"/>
       <TextBlock x:Name="Description" TextWrapping="Wrap" LineHeight="19" Margin="0,8,0,0" Style="{StaticResource Minor}"/>
+      <StackPanel x:Name="Parameters" Margin="0,4,0,0"/>
       <StackPanel x:Name="Numeric">
        <TextBlock x:Name="ValueLabel" Style="{StaticResource Caption}"/>
        <DockPanel>

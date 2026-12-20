@@ -17,15 +17,17 @@ public partial class BlueprintView : UserControl
     const int WidthCard = 184, HeightCard = 116;
     const string Help = "点击输出端，再点目标节点连线   ·   右键端口断开   ·   拖动画布平移";
     public event Action? Changed;
-    public string Problem => InputError.Text;
+    string numberError = "";
+    public string Problem => numberError != "" ? numberError : InputError.Text;
     static Brush ColorOf(string value) => (Brush)new BrushConverter().ConvertFromString(value)!;
-    static Brush Tint(FlowNode n) => ColorOf(n.Event ? "#FF9957" : n.Condition ? "#65D6CC" : "#B29AFF");
+    static Brush Tint(FlowNode n) => ColorOf(n.UsesVariable ? "#80B8FF" : n.Kind is NodeKind.Call or NodeKind.Function ? "#F399CF" : n.Event ? "#FF9957" : n.Condition ? "#65D6CC" : "#B29AFF");
     static Visibility VisibleIf(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
     public BlueprintView() { InitializeComponent(); }
 
     public void Bind(ModProject p)
     {
         project = p;
+        numberError = "";
         InputError.Text = "";
         ShowFlow(p.Behaviors.FirstOrDefault());
     }
@@ -50,12 +52,14 @@ public partial class BlueprintView : UserControl
         Cards.Children.Clear();
         Wires.Children.Clear();
         Tip.Text = Help;
+        ShowLibrary(group);
         PathLabel.Text = "事件蓝图";
         if (flow == null) return;
         locked = true;
         FlowName.Text = flow.Name;
         locked = false;
-        Ore.IsEnabled = Logs.IsEnabled = Chain.IsEnabled = flow.Entry.Kind == NodeKind.BlockBroken;
+        FlowLabel.Text = flow.IsFunction ? "函数名称" : "行为名称";
+        DeleteFlow.Content = flow.IsFunction ? "删除函数" : "删除行为";
         SelectNode(flow.Nodes.FirstOrDefault(n => n.Kind == NodeKind.Chain) ?? flow.Entry);
         FitBoard();
     }
@@ -75,6 +79,7 @@ public partial class BlueprintView : UserControl
         try
         {
             flow.Check(true);
+            project.ValidateSymbols(true);
             CheckText.Text = flow.Enabled ? "✓  节点连接有效" : "此行为将从构建中排除";
             CheckText.Foreground = EnabledButton.Foreground;
         }
@@ -91,6 +96,7 @@ public partial class BlueprintView : UserControl
             mi.Click += (_, _) => Create(factory());
             menu.Items.Add(mi);
         }
+        Option("事件  ·  按键按下", () => Blank(NodeKind.KeyPressed));
         Option("事件  ·  方块破坏后", () => Blank(NodeKind.BlockBroken));
         Option("事件  ·  玩家加入", () => Blank(NodeKind.Joined));
         menu.Items.Add(new Separator());
@@ -103,6 +109,17 @@ public partial class BlueprintView : UserControl
     {
         if (project.Behaviors.Count >= 32) { Tip.Text = "每个项目最多支持 32 个行为。"; return; }
         var name = b.Name;
+        if (b.IsFunction)
+        {
+            int target = 1;
+            while (project.Function(target) != null) target++;
+            b.Entry.Target = target;
+        }
+        if (b.Entry.Kind == NodeKind.KeyPressed)
+        {
+            var used = project.Behaviors.Where(x => x.Entry.Kind == NodeKind.KeyPressed).Select(x => x.Entry.Key);
+            b.Entry.Key = Enumerable.Range(65, 26).Prepend(82).Except(used).FirstOrDefault(82);
+        }
         int index = 2;
         while (project.Behaviors.Any(x => x.Name == b.Name)) b.Name = name + " " + index++;
         project.Behaviors.Add(b);
@@ -118,8 +135,10 @@ public partial class BlueprintView : UserControl
     void RemoveFlow(object sender, RoutedEventArgs e)
     {
         if (flow == null) return;
+        if (flow.IsFunction && project.Behaviors.SelectMany(b => b.Nodes).Any(n => n.Kind == NodeKind.Call && n.Target == flow.Entry.Target))
+        { Tip.Text = "请先移除引用这个函数的调用节点。"; return; }
         if (project.Items.Count == 0 && project.Behaviors.Count == 1) { Tip.Text = "请先添加其他行为或物品。"; return; }
-        if (MessageBox.Show(Window.GetWindow(this), $"删除「{flow.Name}」及其所有节点？", "全局行为", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(Window.GetWindow(this), $"删除「{flow.Name}」及其所有节点？", "行为与函数", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         project.Behaviors.Remove(flow);
         Bind(project); Edited();
     }
@@ -128,8 +147,8 @@ public partial class BlueprintView : UserControl
         if (locked || flow == null) return;
         if (!ModProject.ValidName(FlowName.Text)) { InputError.Text = "请输入行为名称。"; return; }
         flow.Name = FlowName.Text;
-        InputError.Text = selected?.Kind == NodeKind.Message && string.IsNullOrWhiteSpace(Message.Text) ? "请输入提示文字。" : "";
-        RefreshList(); Edited();
+        InputError.Text = selected?.Kind == NodeKind.Message && string.IsNullOrWhiteSpace(Message.Text) ? "请输入提示文字。" : numberError;
+        RefreshList(); Edited(); Draw();
     }
     void EditMessage(object sender, TextChangedEventArgs e)
     {
@@ -172,11 +191,24 @@ public partial class BlueprintView : UserControl
             NodeKind.Ore => "检查原版矿石、远古残骸和 c:ores 标签。不会把普通石头当作矿石。",
             NodeKind.Logs => "检查被破坏方块是否带有 minecraft:logs 标签。",
             NodeKind.Chain => "在生存模式采集相邻的同种方块，按工具消耗耐久。不会跨未加载区块或采集方块实体。",
-            NodeKind.Message => "在操作栏显示文字。支持 {player} 玩家名和 {count} 本次额外采集数。",
+            NodeKind.Message => "操作栏提示支持 {player}、{count} 和 {变量名}。开关显示为 0 或 1。",
+            NodeKind.KeyPressed => "在游戏中或打开玩家背包时按一次触发。聊天、容器、可见的配方书和组合键不会触发。",
+            NodeKind.Function => "由其他蓝图调用，使用同一玩家与事件变量。执行结束后回到调用节点的下一步。",
+            NodeKind.Call => "运行选中的函数，再沿连线继续。不能递归调用。",
+            NodeKind.SortBag => "仅整理主背包 27 格。保留快捷栏、装备和副手。只有物品与组件都一致时才能堆叠。",
+            NodeKind.CanSort => "检查玩家存活、未打开外部容器且光标为空。排除创造和旁观模式。",
+            NodeKind.HasSpace => "检查主背包的 27 个格子中是否至少有一个空位。",
+            NodeKind.HandEmpty => "检查主手是否未持有物品。",
+            NodeKind.HealthBelow => "比较当前生命值，1 颗心对应 2 点。",
+            NodeKind.Set => "覆盖变量的当前值。开关接受 0 或 1。",
+            NodeKind.Add => "在整数变量上累加指定值。负数表示减法。",
+            NodeKind.Compare => "比较变量与给定数值，结果决定走是或否分支。",
+            NodeKind.Flip => "反转开关变量的当前值。",
             _ => "为触发事件的玩家增加经验值。"
         };
-        Numeric.Visibility = VisibleIf(n.Kind is NodeKind.Chain or NodeKind.Experience);
-        ValueLabel.Text = n.Kind == NodeKind.Chain ? "额外采集上限" : "经验值";
+        ShowParameters(n);
+        Numeric.Visibility = VisibleIf(n.Kind is NodeKind.Chain or NodeKind.Experience or NodeKind.HealthBelow);
+        ValueLabel.Text = n.Kind == NodeKind.Chain ? "额外采集上限" : n.Kind == NodeKind.HealthBelow ? "生命值阈值" : "经验值";
         Amount.Value = n.Amount; Number.Text = n.Amount.ToString();
         Adjacency.Visibility = VisibleIf(n.Kind == NodeKind.Chain);
         Adjacency.Content = n.Diagonal ? "26 邻域  ·  含斜角   ⇄" : "6 邻域  ·  仅共面   ⇄";
@@ -201,12 +233,25 @@ public partial class BlueprintView : UserControl
         if (flow == null) { Tip.Text = "请先新建一个全局行为。"; return; }
         if (Problem != "") return;
         if (flow.Nodes.Count >= 64) { Tip.Text = "单个行为最多 64 个节点。"; return; }
-        var kind = Enum.Parse<NodeKind>((string)((Button)sender).Tag);
+        var kind = (NodeKind)((Button)sender).Tag;
         var prev = source ?? selected!;
         bool no = source != null && negative;
         int id = 1;
         while (flow.Nodes.Any(n => n.Id == id)) id++;
         var node = new FlowNode { Kind = kind, Id = id, X = Math.Min(prev.X + 236, 3950), Y = prev.Y };
+        if (node.UsesVariable)
+        {
+            var variable = Compatible(node).FirstOrDefault();
+            if (variable == null) { Tip.Text = "请先在变量管理里添加对应类型的变量。"; return; }
+            node.Variable = variable.Name;
+            node.Value = kind == NodeKind.Add ? 1 : 0;
+        }
+        if (kind == NodeKind.Call)
+        {
+            var fn = project.Behaviors.FirstOrDefault(b => b.IsFunction && b != flow);
+            if (fn == null) { Tip.Text = "请先创建一个可调用的自定义函数。"; return; }
+            node.Target = fn.Entry.Target;
+        }
         for (int i = 0; flow.Nodes.Any(n => Math.Abs(n.X - node.X) < 200 && Math.Abs(n.Y - node.Y) < 132); i++)
         { node.X = 42 + i % 5 * 236; node.Y = 55 + i / 5 * 160; }
         flow.Nodes.Add(node);
@@ -370,10 +415,10 @@ public partial class BlueprintView : UserControl
                 }, x, y);
             }
             Put(new Border { Width = WidthCard - 4, Height = 36, CornerRadius = new CornerRadius(7, 7, 0, 0), Background = tint, Opacity = .13 }, 0, 0);
-            Caption(node.Event ? "⚡  事件" : node.Condition ? "◆  条件" : "▶  动作", 12, 8, 13, tint, 115);
+            Caption(node.UsesVariable ? "x   变量" : node.Kind is NodeKind.Call or NodeKind.Function ? "ƒ   函数" : node.Event ? "⚡  事件" : node.Condition ? "◆  条件" : "▶  动作", 12, 8, 13, tint, 115);
             Caption($"#{node.Id:00}", 142, 9, 12, tint, 39);
             Caption(node.Title, 15, 47, 16, Brushes.White, 136);
-            Caption(node.Summary, 15, 82, 12, ColorOf("#B4BDCB"), node.Condition ? 128 : 145);
+            Caption(node.Kind == NodeKind.Call ? project.Function(node.Target)?.Name ?? "未选择函数" : node.Summary, 15, 82, 12, ColorOf("#B4BDCB"), node.Condition ? 128 : 145);
             if (!node.Event) Put(new Ellipse { Width = 12, Height = 12, Fill = ColorOf("#CBD2DD"), Stroke = ColorOf("#202631"), StrokeThickness = 2 }, -8, 70);
             void Port(bool no)
             {

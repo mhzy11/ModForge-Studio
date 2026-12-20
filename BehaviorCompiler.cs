@@ -12,6 +12,28 @@ internal static class BehaviorCompiler
         string root = "src/main/java/" + pkg.Replace('.', '/') + "/";
         var mixins = new List<string>();
         var methods = new StringBuilder();
+        var keys = active.Where(b => b.Entry.Kind == NodeKind.KeyPressed).ToArray();
+        var variables = project.Variables;
+        var initial = string.Join(", ", variables.Select(v => v.Initial));
+        methods.AppendLine($$"""
+                private static final Map<ServerPlayer,int[]> saved=new WeakHashMap<>();
+                private static final class Context {
+                    int count;
+                    final int[] local={ {{initial}} };
+                    final int[] player;
+                    Context(ServerPlayer p){ player=saved.computeIfAbsent(p, ignored -> local.clone()); }
+                }
+            """);
+        if (active.Any(b => b.Entry.Kind == NodeKind.BlockBroken)) methods.AppendLine(MiningRuntime);
+        if (active.SelectMany(b => b.Nodes).Any(n => n.Kind is NodeKind.SortBag or NodeKind.CanSort or NodeKind.HasSpace))
+            methods.AppendLine(InputCompiler.BagRuntime);
+        if (keys.Length > 0)
+        {
+            mixins.Add("CommandHook");
+            methods.AppendLine(InputCompiler.WriteKeys(pkg, root, project.Id, keys, put));
+            foreach (var b in keys) methods.AppendLine(Method(b, "runKey" + b.Entry.Key, variables));
+        }
+        foreach (var b in active.Where(x => x.IsFunction)) methods.AppendLine(Method(b, "fn" + b.Entry.Target, variables));
         foreach (var kind in new[] { NodeKind.BlockBroken, NodeKind.Joined })
         {
             var flows = active.Where(b => b.Entry.Kind == kind).ToArray();
@@ -22,9 +44,9 @@ internal static class BehaviorCompiler
                 (kind == NodeKind.BlockBroken ? BreakHook : JoinHook));
             methods.AppendLine($"    public static void {kind}(ServerPlayer p, BlockPos pos, BlockState state) {{");
             methods.AppendLine("        if (busy.get()) return;\n        busy.set(true);\n        try {");
-            for (int i = 0; i < flows.Length; i++) methods.AppendLine($"            run{kind}{i}(p, pos, state);");
+            for (int i = 0; i < flows.Length; i++) methods.AppendLine($"            run{kind}{i}(p, pos, state, new Context(p));");
             methods.AppendLine("        } finally { busy.remove(); }\n    }");
-            for (int i = 0; i < flows.Length; i++) methods.AppendLine(Method(flows[i], $"run{kind}{i}"));
+            for (int i = 0; i < flows.Length; i++) methods.AppendLine(Method(flows[i], $"run{kind}{i}", variables));
         }
         var config = new Dictionary<string, object>
         {
@@ -36,30 +58,44 @@ internal static class BehaviorCompiler
             ["injectors"] = new { defaultRequire = 1 }
         };
         if (project.Loader == Loader.Fabric) config["refmap"] = project.Id + ".refmap.json";
+        if (keys.Length > 0) config["client"] = new[] { "KeyHook" };
         put("src/main/resources/" + project.Id + ".mixins.json", JsonSerializer.Serialize(config, ModProject.Json));
-        put(root + "Flows.java", $"package {pkg};\n" + Runtime + "\n" + methods + "}\n");
+        var substitutions = string.Join("\n", variables.Select(v => $"        text=text.replace(\"{{{v.Name}}}\",Integer.toString({Access(v, variables)}));"));
+        put(root + "Flows.java", $"package {pkg};\n" + Runtime.Replace("// variables", substitutions) + "\n" + methods + "}\n");
     }
 
-    static string Method(Behavior b, string name)
+    static string Access(FlowVariable v, List<FlowVariable> all) => $"ctx.{(v.PerPlayer ? "player" : "local")}[{all.IndexOf(v)}]";
+    static string Method(Behavior b, string name, List<FlowVariable> variables)
     {
         var code = new StringBuilder();
-        code.AppendLine($"    private static void {name}(ServerPlayer p, BlockPos pos, BlockState state) {{");
-        code.AppendLine($"        int count = 0, step = {b.Entry.Id};");
+        code.AppendLine($"    private static void {name}(ServerPlayer p, BlockPos pos, BlockState state, Context ctx) {{");
+        code.AppendLine($"        int step = {b.Entry.Id};");
         code.AppendLine("        while (step != 0) {\n            switch (step) {");
         foreach (var node in b.Nodes)
         {
             int yes = node.Next ?? 0, no = node.Otherwise ?? 0;
+            string slot = node.UsesVariable ? Access(variables.Single(v => v.Name == node.Variable), variables) : "";
             string Branch(string value) => $"step = {value} ? {yes} : {no};";
             string Action(string value) => $"{{ {value}; step = {yes}; }}";
             string op = node.Kind switch
             {
-                NodeKind.BlockBroken or NodeKind.Joined => $"step = {yes};",
+                NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function => $"step = {yes};",
+                NodeKind.Set => Action($"{slot} = {node.Value}"),
+                NodeKind.Add => Action($"{slot} += {node.Value}"),
+                NodeKind.Flip => Action($"{slot} = 1 - {slot}"),
+                NodeKind.Compare => Branch($"{slot} {FlowNode.Operators[node.Comparison]} {node.Value}"),
+                NodeKind.CanSort => Branch("canSort(p)"),
+                NodeKind.SortBag => Action($"sortBag(p,{(node.Merge ? "true" : "false")},{(node.ByCount ? "true" : "false")})"),
+                NodeKind.HasSpace => Branch("hasSpace(p)"),
+                NodeKind.HandEmpty => Branch("p.getMainHandItem().isEmpty()"),
+                NodeKind.HealthBelow => Branch($"p.getHealth() < {node.Amount}"),
+                NodeKind.Call => Action($"fn{node.Target}(p,pos,state,ctx)"),
                 NodeKind.Sneaking => Branch("p.isShiftKeyDown()"),
                 NodeKind.Survival => Branch("p.gameMode.getGameModeForPlayer() == GameType.SURVIVAL"),
                 NodeKind.Logs => Branch("state.is(BlockTags.LOGS)"),
                 NodeKind.Ore => Branch("ore(state)"),
-                NodeKind.Chain => Action($"count += mine(p, pos, state, {node.Amount}, {(node.Diagonal ? "true" : "false")})"),
-                NodeKind.Message => Action("message(p, count, \"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(node.Text)) + "\")"),
+                NodeKind.Chain => Action($"ctx.count += mine(p, pos, state, {node.Amount}, {(node.Diagonal ? "true" : "false")})"),
+                NodeKind.Message => Action("message(p, ctx, \"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(node.Text)) + "\")"),
                 NodeKind.Experience => Action($"p.giveExperiencePoints({node.Amount})"),
                 _ => throw new InvalidDataException("不支持的蓝图节点。")
             };
@@ -123,6 +159,7 @@ internal static class BehaviorCompiler
         import java.util.*;
         import net.minecraft.core.BlockPos;
         import net.minecraft.core.registries.Registries;
+        import net.minecraft.core.registries.BuiltInRegistries;
         import net.minecraft.network.chat.Component;
         import net.minecraft.resources.ResourceLocation;
         import net.minecraft.server.level.ServerLevel;
@@ -137,6 +174,16 @@ internal static class BehaviorCompiler
 
         public final class Flows {
             private static final ThreadLocal<Boolean> busy = ThreadLocal.withInitial(() -> false);
+            private static void message(ServerPlayer p, Context ctx, String encoded) {
+                int count=ctx.count;
+                String text = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+                // variables
+                p.displayClientMessage(Component.literal(text.replace("{count}", Integer.toString(count))
+                        .replace("{player}",p.getGameProfile().getName())), true);
+            }
+        """;
+
+    const string MiningRuntime = """
             private static final TagKey<Block> ORES = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c","ores"));
 
             private static boolean ore(BlockState s) {
@@ -145,12 +192,6 @@ internal static class BehaviorCompiler
                     || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES)
                     || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.EMERALD_ORES)
                     || s.is(Blocks.NETHER_QUARTZ_ORE) || s.is(Blocks.ANCIENT_DEBRIS);
-            }
-
-            private static void message(ServerPlayer p, int count, String encoded) {
-                String text = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
-                p.displayClientMessage(Component.literal(text.replace("{count}", Integer.toString(count))
-                        .replace("{player}",p.getGameProfile().getName())), true);
             }
 
             private static int mine(ServerPlayer p, BlockPos start, BlockState origin, int max, boolean diagonal) {

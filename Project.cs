@@ -24,9 +24,9 @@ public sealed class ModItem
     [JsonIgnore] public string Kind => Sword ? "武器" : "材料";
 }
 
-public sealed class ModProject
+public sealed partial class ModProject
 {
-    public int Format { get; set; } = 2;
+    public int Format { get; set; } = 3;
     public List<Behavior> Behaviors { get; set; } = [];
     public static ModProject Mining() => new() { Name = "Vein Harvest", Id = "vein_harvest", Items = [], Behaviors = [Behavior.Vein()] };
     public string Name { get; set; } = "Ember Forge";
@@ -44,13 +44,14 @@ public sealed class ModProject
     public static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 64 && !name.Any(char.IsControl);
     public void Validate()
     {
-        if (Format is not (1 or 2) || !Enum.IsDefined(Loader)) throw new InvalidDataException("无法识别项目版本或加载器。");
+        if (Format is not (1 or 2 or 3) || !Enum.IsDefined(Loader)) throw new InvalidDataException("无法识别项目版本或加载器。");
         if (!ValidName(Name) || !ValidId(Id) || Id is "minecraft" or "fabric" or "fabricloader" or "neoforge" or "forge" or "java")
             throw new InvalidDataException("请检查项目名称和模组 ID。ID 需用小写字母开头，仅含小写字母、数字和下划线，长度为 2–48，不能使用保留名。");
         if (Items == null || Behaviors == null || Items.Count > 512 || Behaviors.Count > 32 || Items.Count + Behaviors.Count == 0)
             throw new InvalidDataException("至少保留一个资源或行为，最多 512 个资源和 32 个行为。");
         foreach (var behavior in Behaviors)
             (behavior ?? throw new InvalidDataException("无效行为。")).Check();
+        ValidateSymbols(false);
         var ids = new HashSet<string>();
         foreach (var item in Items)
         {
@@ -68,7 +69,7 @@ public sealed class ModProject
         if (new FileInfo(file).Length > 32_000_000) throw new InvalidDataException("项目文件过大。");
         var p = JsonSerializer.Deserialize<ModProject>(File.ReadAllBytes(file)) ?? throw new InvalidDataException("空项目");
         p.Validate();
-        p.Format = 2;
+        p.Format = 3;
         return p;
     }
     public void Save(string file)
