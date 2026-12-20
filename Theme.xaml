@@ -1,0 +1,88 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <SolidColorBrush x:Key="Base" Color="#121418"/>
+ <SolidColorBrush x:Key="Panel" Color="#1D2026"/>
+ <SolidColorBrush x:Key="Header" Color="#23262D"/>
+ <SolidColorBrush x:Key="Edge" Color="#343841"/>
+ <SolidColorBrush x:Key="Ink" Color="#E7E9ED"/>
+ <SolidColorBrush x:Key="Dim" Color="#A1A9B7"/>
+ <SolidColorBrush x:Key="Orange" Color="#FF9957"/>
+ <Style TargetType="Window">
+  <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+  <Setter Property="Background" Value="{StaticResource Base}"/>
+  <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI"/>
+  <Setter Property="FontSize" Value="13"/>
+  <Setter Property="UseLayoutRounding" Value="True"/>
+  <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+ </Style>
+ <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+ <Style x:Key="Minor" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+  <Setter Property="Foreground" Value="{StaticResource Dim}"/><Setter Property="FontSize" Value="12"/>
+ </Style>
+ <Style x:Key="Section" TargetType="Border">
+  <Setter Property="Background" Value="{StaticResource Header}"/><Setter Property="Padding" Value="15,10"/>
+  <Setter Property="BorderBrush" Value="{StaticResource Edge}"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
+ </Style>
+ <Style TargetType="Button">
+  <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+  <Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="10,6"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border Background="{TemplateBinding Background}" CornerRadius="4">
+    <Border x:Name="hover" Padding="{TemplateBinding Padding}" CornerRadius="4">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+    </Border>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hover" Property="Background" Value="#20FFFFFF"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="hover" Property="Background" Value="#35000000"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".4"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key="Solid" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+  <Setter Property="Background" Value="#333843"/>
+ </Style>
+ <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+  <Setter Property="Background" Value="{StaticResource Orange}"/><Setter Property="Foreground" Value="#28180F"/>
+  <Setter Property="FontWeight" Value="SemiBold"/>
+ </Style>
+ <Style TargetType="TextBox">
+  <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="#15181D"/>
+  <Setter Property="CaretBrush" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource Edge}"/>
+  <Setter Property="Padding" Value="8,6"/><Setter Property="SelectionBrush" Value="#DC7746"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+   <Border CornerRadius="4" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}">
+    <ScrollViewer x:Name="PART_ContentHost"/>
+   </Border>
+   <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{StaticResource Orange}"/></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ListBox">
+  <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
+  <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+ </Style>
+ <Style TargetType="ListBoxItem">
+  <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+  <Setter Property="Margin" Value="2"/><Setter Property="Padding" Value="10,7"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+   <Border x:Name="card" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}" CornerRadius="5">
+    <ContentPresenter/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="card" Property="Background" Value="#2D3139"/></Trigger>
+    <Trigger Property="IsSelected" Value="True"><Setter TargetName="card" Property="Background" Value="#423129"/><Setter TargetName="card" Property="BorderBrush" Value="#965E3E"/><Setter Property="Foreground" Value="#FFB17D"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="GridSplitter"><Setter Property="Background" Value="{StaticResource Base}"/></Style>
+ <Style x:Key="Symbol" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+  <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="14"/>
+ </Style>
+ <DrawingImage x:Key="Logo">
+  <DrawingImage.Drawing><DrawingGroup>
+   <GeometryDrawing Brush="#FFB066" Geometry="M0,7 L14,0 28,7 14,14 Z"/>
+   <GeometryDrawing Brush="#FE7738" Geometry="M0,10 L12.5,16.2 12.5,31 0,24.7 Z"/>
+   <GeometryDrawing Brush="#DC512A" Geometry="M15.5,16.2 L28,10 28,16 21,19.5 21,22 26,19.5 26,25.5 15.5,31 Z"/>
+  </DrawingGroup></DrawingImage.Drawing>
+ </DrawingImage>
+</ResourceDictionary>

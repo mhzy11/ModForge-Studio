@@ -1,0 +1,165 @@
+<Window x:Class="ModForgeStudio.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Style="{StaticResource {x:Type Window}}" Title="ModForgeStudio" Width="1340" Height="840" MinWidth="990" MinHeight="640" WindowStartupLocation="CenterScreen"
+ KeyDown="Keys" Icon="{StaticResource Logo}">
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition/><RowDefinition Height="26"/></Grid.RowDefinitions>
+  <Grid Background="{StaticResource Panel}" Margin="0,0,0,2">
+   <StackPanel Orientation="Horizontal" Margin="16,0" HorizontalAlignment="Left">
+    <Image Source="{StaticResource Logo}" Height="26"/>
+    <TextBlock Margin="9,0,16,0" FontWeight="Bold" FontSize="16">ModForge<Run Foreground="{StaticResource Orange}">Studio</Run></TextBlock>
+    <Button Click="NewProject" Content="新建" ToolTip="新建项目   Ctrl+N"/>
+    <Button Click="Open" Content="打开" ToolTip="打开项目   Ctrl+O"/>
+    <Button Click="Save" Content="保存" ToolTip="保存项目   Ctrl+S"/>
+    <Button Click="SaveAs" Content="另存为"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="20,9,0,9">
+    <Button x:Name="Build" Style="{StaticResource Action}" Click="Start" Padding="16,6" ToolTip="构建模组   Ctrl+B">
+     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE898;" Margin="0,0,6,0"/><TextBlock Text="构建 JAR"/></StackPanel>
+    </Button>
+    <Button x:Name="Stop" IsEnabled="False" Click="Cancel" Style="{StaticResource Solid}" Margin="5,0" ToolTip="停止任务"><TextBlock Style="{StaticResource Symbol}" Text="&#xE71A;"/></Button>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,9,12,9">
+    <Button x:Name="Settings" Click="Configure" ToolTip="项目设置与加载器选择"/>
+    <Border Width="1" Background="{StaticResource Edge}" Margin="7,5"/>
+    <Button Click="Export" Content="导出工程" ToolTip="导出可独立编辑的 Gradle 源码工程"/>
+   </StackPanel>
+  </Grid>
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="4"/><ColumnDefinition Width="296" MinWidth="257" MaxWidth="460"/></Grid.ColumnDefinitions>
+   <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch"/>
+   <Grid>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="4"/><RowDefinition Height="194" MinHeight="106" MaxHeight="430"/></Grid.RowDefinitions>
+    <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch"/>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="216" MinWidth="172" MaxWidth="350"/><ColumnDefinition Width="4"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch"/>
+     <DockPanel Background="{StaticResource Panel}">
+      <Border DockPanel.Dock="Top" Style="{StaticResource Section}"><DockPanel>
+       <TextBlock DockPanel.Dock="Right" x:Name="Count" Style="{StaticResource Minor}"/>
+       <TextBlock FontWeight="SemiBold" Text="项目层级"/>
+      </DockPanel></Border>
+      <Button DockPanel.Dock="Top" Click="Configure" Margin="5,9,5,3" HorizontalAlignment="Left">
+       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Foreground="{StaticResource Orange}" Text="&#xE8B7;"/><TextBlock x:Name="ProjectLabel" Margin="9,0,0,0" FontWeight="SemiBold"/></StackPanel>
+      </Button>
+      <StackPanel DockPanel.Dock="Bottom" Margin="10,8">
+       <UniformGrid Columns="2">
+        <Button Style="{StaticResource Solid}" Margin="2" Content="＋ 武器" Click="Add" Tag="Sword"/>
+        <Button Style="{StaticResource Solid}" Margin="2" Content="＋ 材料" Click="Add" Tag="Item"/>
+       </UniformGrid>
+      </StackPanel>
+      <ListBox x:Name="Tree" SelectionChanged="SelectItem" Margin="8,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+       <ListBox.ItemTemplate><DataTemplate>
+        <DockPanel><TextBlock DockPanel.Dock="Right" Style="{StaticResource Minor}" Text="{Binding Kind}"/>
+         <Image DockPanel.Dock="Left" Source="{Binding Image}" Width="21" Height="21" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+       </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+     </DockPanel>
+     <DockPanel Grid.Column="2" Background="{StaticResource Panel}">
+      <Border DockPanel.Dock="Top" Style="{StaticResource Section}" Padding="6,3">
+       <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+         <Button Click="ToggleGrid" ToolTip="显示或隐藏网格"><TextBlock Style="{StaticResource Symbol}" Text="&#xE80A;"/></Button>
+         <Button Click="ResetView" ToolTip="重置视角"><TextBlock Style="{StaticResource Symbol}" Text="&#xE72C;"/></Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal">
+         <Button x:Name="ThreeD" Foreground="{StaticResource Orange}" Click="ChangeView" Content="3D 视图"/>
+         <Button x:Name="Flat" Click="ChangeView" Content="贴图"/>
+        </StackPanel>
+       </DockPanel>
+      </Border>
+      <Grid x:Name="Scene" ClipToBounds="True" MouseLeftButtonDown="DragStart" MouseMove="Rotate" MouseLeftButtonUp="DragEnd" MouseWheel="Zoom" Cursor="SizeAll" SizeChanged="Fit">
+       <Grid.Background><RadialGradientBrush RadiusX=".72" RadiusY=".85"><GradientStop Color="#383D49"/><GradientStop Color="#191C22" Offset="1"/></RadialGradientBrush></Grid.Background>
+       <Rectangle x:Name="Lines" IsHitTestVisible="False">
+        <Rectangle.Fill><DrawingBrush TileMode="Tile" Viewport="0,0,32,32" ViewportUnits="Absolute" Viewbox="0,0,32,32" ViewboxUnits="Absolute">
+         <DrawingBrush.Drawing><GeometryDrawing Geometry="M0,32 L0,0 32,0"><GeometryDrawing.Pen><Pen Brush="#22ADB5C4" Thickness="1.4"/></GeometryDrawing.Pen></GeometryDrawing></DrawingBrush.Drawing>
+        </DrawingBrush></Rectangle.Fill>
+       </Rectangle>
+       <Viewport3D x:Name="View" IsHitTestVisible="False">
+        <Viewport3D.Camera><OrthographicCamera x:Name="Camera" Position="0,0,42" LookDirection="0,0,-1" Width="32"/></Viewport3D.Camera>
+        <ModelVisual3D><ModelVisual3D.Content><Model3DGroup><AmbientLight Color="#929092"/><DirectionalLight Color="#989898" Direction="0.25,-0.5,-1"/><DirectionalLight Color="#909090" Direction="-0.5,-0.3,1"/></Model3DGroup></ModelVisual3D.Content></ModelVisual3D>
+        <ModelVisual3D x:Name="Model"><ModelVisual3D.Transform><Transform3DGroup>
+         <RotateTransform3D><RotateTransform3D.Rotation><AxisAngleRotation3D x:Name="Yaw" Axis="0,1,0" Angle="-24"/></RotateTransform3D.Rotation></RotateTransform3D>
+         <RotateTransform3D><RotateTransform3D.Rotation><AxisAngleRotation3D x:Name="Pitch" Axis="1,0,0" Angle="12"/></RotateTransform3D.Rotation></RotateTransform3D>
+        </Transform3DGroup></ModelVisual3D.Transform></ModelVisual3D>
+       </Viewport3D>
+       <Image x:Name="Preview" Visibility="Collapsed" RenderOptions.BitmapScalingMode="NearestNeighbor" Stretch="Uniform"/>
+       <StackPanel VerticalAlignment="Top" HorizontalAlignment="Left" Margin="17,15" IsHitTestVisible="False">
+        <TextBlock x:Name="SelectedName" FontWeight="SemiBold" FontSize="16"/>
+        <TextBlock x:Name="Identity" Style="{StaticResource Minor}" FontFamily="Consolas" Margin="0,4"/>
+       </StackPanel>
+       <TextBlock x:Name="Hint" Text="拖动旋转    ·    滚轮缩放" Style="{StaticResource Minor}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="14"/>
+       <TextBlock x:Name="ScaleLabel" Style="{StaticResource Minor}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14"/>
+      </Grid>
+     </DockPanel>
+    </Grid>
+    <DockPanel Grid.Row="2" Background="{StaticResource Panel}">
+     <Border DockPanel.Dock="Top" Style="{StaticResource Section}" Padding="6,2">
+      <DockPanel>
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="Reveal" Click="ShowOutput" IsEnabled="False" Content="输出目录"/>
+        <Button x:Name="Clear" Click="ClearLog" Content="清空日志" Visibility="Collapsed"/>
+       </StackPanel>
+       <StackPanel Orientation="Horizontal">
+        <Button x:Name="AssetsTab" Foreground="{StaticResource Orange}" Click="PanelTab" Content="资源库"/>
+        <Button x:Name="LogTab" Click="PanelTab" Content="控制台"/>
+       </StackPanel>
+      </DockPanel>
+     </Border>
+     <ListBox x:Name="Assets" SelectionChanged="SelectItem" Margin="9,6" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+      <ListBox.ItemTemplate><DataTemplate><StackPanel Width="88">
+       <Border Background="#16191F" CornerRadius="4" Padding="12"><Image Source="{Binding Image}" Height="56" Width="56" RenderOptions.BitmapScalingMode="NearestNeighbor"/></Border>
+       <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+      </StackPanel></DataTemplate></ListBox.ItemTemplate>
+     </ListBox>
+     <TextBox x:Name="Log" Visibility="Collapsed" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" IsReadOnly="True" AcceptsReturn="True" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" BorderThickness="0"/>
+    </DockPanel>
+   </Grid>
+   <DockPanel Grid.Column="2" Background="{StaticResource Panel}">
+    <Border DockPanel.Dock="Top" Style="{StaticResource Section}"><TextBlock Text="属性检查器" FontWeight="SemiBold"/></Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel>
+      <DockPanel Margin="15,14">
+       <Border Background="#13161C" CornerRadius="5" Padding="6" Margin="0,0,12,0"><Image x:Name="IconImage" Width="39" Height="39" RenderOptions.BitmapScalingMode="NearestNeighbor"/></Border>
+       <StackPanel VerticalAlignment="Center"><TextBlock x:Name="Kind" FontWeight="SemiBold" FontSize="14"/><TextBlock x:Name="Resolution" Style="{StaticResource Minor}" Margin="0,4,0,0"/></StackPanel>
+      </DockPanel>
+      <StackPanel Margin="15,0,15,14">
+       <TextBlock Style="{StaticResource Minor}" Text="显示名称" Margin="0,0,0,5"/><TextBox x:Name="EditName" MaxLength="64" TextChanged="Edited"/>
+       <TextBlock Style="{StaticResource Minor}" Text="资源 ID" Margin="0,10,0,5"/><TextBox x:Name="EditId" MaxLength="48" TextChanged="Edited"/>
+       <Button Content="复制 /give 指令" Style="{StaticResource Solid}" Click="CopyCommand" Margin="0,10,0,0"/>
+      </StackPanel>
+      <Border Style="{StaticResource Section}"><TextBlock Text="物品属性" FontWeight="SemiBold"/></Border>
+      <StackPanel Margin="15,12">
+       <StackPanel x:Name="WeaponFields">
+        <DockPanel><TextBlock Width="112" Text="攻击伤害"/><TextBox x:Name="Damage" TextChanged="Edited" ToolTip="1 – 1000"/></DockPanel>
+        <DockPanel Margin="0,9"><TextBlock Width="112" Text="耐久度"/><TextBox x:Name="Durability" TextChanged="Edited" ToolTip="1 – 100000"/></DockPanel>
+        <DockPanel><TextBlock Width="112" Text="燃烧时间 (秒)"/><TextBox x:Name="Burn" TextChanged="Edited" ToolTip="0 – 600，0 表示关闭燃烧"/></DockPanel>
+       </StackPanel>
+       <DockPanel x:Name="MaterialFields"><TextBlock Width="112" Text="最大堆叠"/><TextBox x:Name="Stack" TextChanged="Edited" ToolTip="1 – 64"/></DockPanel>
+      </StackPanel>
+      <Border Style="{StaticResource Section}"><TextBlock Text="外观与贴图" FontWeight="SemiBold"/></Border>
+      <StackPanel Margin="15,12">
+       <UniformGrid Columns="4" Height="28">
+        <Button Tag="0" Background="#F68136" Margin="0,0,5,0" Click="Recolor" ToolTip="烈焰"/>
+        <Button Tag="1" Background="#46B8F5" Margin="3,0,5,0" Click="Recolor" ToolTip="冰霜"/>
+        <Button Tag="2" Background="#B289F9" Margin="3,0,5,0" Click="Recolor" ToolTip="星辉"/>
+        <Button Tag="3" Background="#45DCA2" Margin="3,0,0,0" Click="Recolor" ToolTip="翡翠"/>
+       </UniformGrid>
+       <Button Style="{StaticResource Solid}" Click="Import" Margin="0,11,0,0" Content="导入 PNG 贴图"/>
+       <TextBlock Style="{StaticResource Minor}" Margin="0,7,0,0" Text="支持 16、32、64 像素正方形贴图"/>
+       <TextBlock x:Name="Error" Foreground="#FF977B" TextWrapping="Wrap" Margin="0,6"/>
+       <Button Foreground="#F89786" Click="Delete" Content="删除该资源"/>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+   </DockPanel>
+  </Grid>
+  <DockPanel Grid.Row="2" Background="#242831" Margin="0,2,0,0">
+   <TextBlock DockPanel.Dock="Right" Text="ModForgeStudio   /   v0.1.0" Margin="10,0" Style="{StaticResource Minor}"/>
+   <Ellipse Width="7" Height="7" Fill="#65D5A3" Margin="13,0,7,0"/>
+   <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis"/>
+  </DockPanel>
+ </Grid>
+</Window>
