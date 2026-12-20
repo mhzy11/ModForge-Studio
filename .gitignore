@@ -8,6 +8,7 @@ obj/
 artifacts/
 Projects/
 *.mfs
+!examples/*.mfs
 *.log
 *.tmp
 .local/

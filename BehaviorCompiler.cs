@@ -1,0 +1,188 @@
+using System.Text;
+using System.Text.Json;
+namespace ModForgeStudio;
+
+internal static class BehaviorCompiler
+{
+    public static void Write(ModProject project, Action<string, string> put)
+    {
+        var active = project.Behaviors.Where(b => b.Enabled).ToArray();
+        if (active.Length == 0) return;
+        string pkg = "studio.modforge.m_" + project.Id;
+        string root = "src/main/java/" + pkg.Replace('.', '/') + "/";
+        var mixins = new List<string>();
+        var methods = new StringBuilder();
+        foreach (var kind in new[] { NodeKind.BlockBroken, NodeKind.Joined })
+        {
+            var flows = active.Where(b => b.Entry.Kind == kind).ToArray();
+            if (flows.Length == 0) continue;
+            var hook = kind == NodeKind.BlockBroken ? "BreakHook" : "JoinHook";
+            mixins.Add(hook);
+            put(root + "hooks/" + hook + ".java", $"package {pkg}.hooks;\nimport {pkg}.Flows;\n" +
+                (kind == NodeKind.BlockBroken ? BreakHook : JoinHook));
+            methods.AppendLine($"    public static void {kind}(ServerPlayer p, BlockPos pos, BlockState state) {{");
+            methods.AppendLine("        if (busy.get()) return;\n        busy.set(true);\n        try {");
+            for (int i = 0; i < flows.Length; i++) methods.AppendLine($"            run{kind}{i}(p, pos, state);");
+            methods.AppendLine("        } finally { busy.remove(); }\n    }");
+            for (int i = 0; i < flows.Length; i++) methods.AppendLine(Method(flows[i], $"run{kind}{i}"));
+        }
+        var config = new Dictionary<string, object>
+        {
+            ["required"] = true,
+            ["minVersion"] = "0.8",
+            ["package"] = pkg + ".hooks",
+            ["compatibilityLevel"] = "JAVA_21",
+            ["mixins"] = mixins,
+            ["injectors"] = new { defaultRequire = 1 }
+        };
+        if (project.Loader == Loader.Fabric) config["refmap"] = project.Id + ".refmap.json";
+        put("src/main/resources/" + project.Id + ".mixins.json", JsonSerializer.Serialize(config, ModProject.Json));
+        put(root + "Flows.java", $"package {pkg};\n" + Runtime + "\n" + methods + "}\n");
+    }
+
+    static string Method(Behavior b, string name)
+    {
+        var code = new StringBuilder();
+        code.AppendLine($"    private static void {name}(ServerPlayer p, BlockPos pos, BlockState state) {{");
+        code.AppendLine($"        int count = 0, step = {b.Entry.Id};");
+        code.AppendLine("        while (step != 0) {\n            switch (step) {");
+        foreach (var node in b.Nodes)
+        {
+            int yes = node.Next ?? 0, no = node.Otherwise ?? 0;
+            string Branch(string value) => $"step = {value} ? {yes} : {no};";
+            string Action(string value) => $"{{ {value}; step = {yes}; }}";
+            string op = node.Kind switch
+            {
+                NodeKind.BlockBroken or NodeKind.Joined => $"step = {yes};",
+                NodeKind.Sneaking => Branch("p.isShiftKeyDown()"),
+                NodeKind.Survival => Branch("p.gameMode.getGameModeForPlayer() == GameType.SURVIVAL"),
+                NodeKind.Logs => Branch("state.is(BlockTags.LOGS)"),
+                NodeKind.Ore => Branch("ore(state)"),
+                NodeKind.Chain => Action($"count += mine(p, pos, state, {node.Amount}, {(node.Diagonal ? "true" : "false")})"),
+                NodeKind.Message => Action("message(p, count, \"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(node.Text)) + "\")"),
+                NodeKind.Experience => Action($"p.giveExperiencePoints({node.Amount})"),
+                _ => throw new InvalidDataException("不支持的蓝图节点。")
+            };
+            code.AppendLine($"                case {node.Id} -> {op}");
+        }
+        code.AppendLine("                default -> { return; }\n            }\n        }\n    }");
+        return code.ToString();
+    }
+
+    const string BreakHook = """
+        import net.minecraft.core.BlockPos;
+        import net.minecraft.server.level.ServerPlayer;
+        import net.minecraft.server.level.ServerPlayerGameMode;
+        import net.minecraft.world.level.block.state.BlockState;
+        import org.spongepowered.asm.mixin.*;
+        import org.spongepowered.asm.mixin.injection.*;
+        import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+        @Mixin(ServerPlayerGameMode.class)
+        abstract class BreakHook {
+            @Shadow @Final protected ServerPlayer player;
+            @Unique private BlockState mfs$before;
+
+            @Inject(method="destroyBlock", at=@At("HEAD"))
+            private void mfs$start(BlockPos pos, CallbackInfoReturnable<Boolean> result) {
+                mfs$before = player.serverLevel().getBlockState(pos);
+            }
+
+            @Inject(method="destroyBlock", at=@At("RETURN"))
+            private void mfs$finish(BlockPos pos, CallbackInfoReturnable<Boolean> result) {
+                BlockState before = mfs$before;
+                mfs$before = null;
+                if (result.getReturnValueZ() && before != null && !before.isAir()
+                        && !player.serverLevel().getBlockState(pos).is(before.getBlock())) {
+                    Flows.BlockBroken(player, pos, before);
+                }
+            }
+        }
+        """;
+
+    const string JoinHook = """
+        import net.minecraft.network.Connection;
+        import net.minecraft.server.level.ServerPlayer;
+        import net.minecraft.server.network.CommonListenerCookie;
+        import net.minecraft.server.players.PlayerList;
+        import org.spongepowered.asm.mixin.Mixin;
+        import org.spongepowered.asm.mixin.injection.*;
+        import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+        @Mixin(PlayerList.class)
+        abstract class JoinHook {
+            @Inject(method="placeNewPlayer", at=@At("RETURN"))
+            private void mfs$join(Connection net, ServerPlayer p, CommonListenerCookie cookie, CallbackInfo ci) {
+                Flows.Joined(p, null, null);
+            }
+        }
+        """;
+
+    const string Runtime = """
+        import java.nio.charset.StandardCharsets;
+        import java.util.*;
+        import net.minecraft.core.BlockPos;
+        import net.minecraft.core.registries.Registries;
+        import net.minecraft.network.chat.Component;
+        import net.minecraft.resources.ResourceLocation;
+        import net.minecraft.server.level.ServerLevel;
+        import net.minecraft.server.level.ServerPlayer;
+        import net.minecraft.tags.BlockTags;
+        import net.minecraft.tags.TagKey;
+        import net.minecraft.world.item.ItemStack;
+        import net.minecraft.world.level.GameType;
+        import net.minecraft.world.level.block.Block;
+        import net.minecraft.world.level.block.Blocks;
+        import net.minecraft.world.level.block.state.BlockState;
+
+        public final class Flows {
+            private static final ThreadLocal<Boolean> busy = ThreadLocal.withInitial(() -> false);
+            private static final TagKey<Block> ORES = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c","ores"));
+
+            private static boolean ore(BlockState s) {
+                return s.is(ORES) || s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES)
+                    || s.is(BlockTags.COPPER_ORES) || s.is(BlockTags.GOLD_ORES)
+                    || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES)
+                    || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.EMERALD_ORES)
+                    || s.is(Blocks.NETHER_QUARTZ_ORE) || s.is(Blocks.ANCIENT_DEBRIS);
+            }
+
+            private static void message(ServerPlayer p, int count, String encoded) {
+                String text = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+                p.displayClientMessage(Component.literal(text.replace("{count}", Integer.toString(count))
+                        .replace("{player}",p.getGameProfile().getName())), true);
+            }
+
+            private static int mine(ServerPlayer p, BlockPos start, BlockState origin, int max, boolean diagonal) {
+                if (p.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || origin.hasBlockEntity()) return 0;
+                ServerLevel world = p.serverLevel();
+                ItemStack tool = p.getMainHandItem();
+                if (tool.isEmpty() || !p.hasCorrectToolForDrops(origin)) return 0;
+                Set<BlockPos> visited = new HashSet<>();
+                ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+                visited.add(start);
+                queue.add(start);
+                int mined = 0;
+                while (!queue.isEmpty()) {
+                    BlockPos center = queue.removeFirst();
+                    for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) for (int z=-1;z<=1;z++) {
+                        if (mined >= max || tool.isEmpty() || p.getMainHandItem() != tool || !p.isAlive()
+                                || p.serverLevel() != world) return mined;
+                        if (!diagonal && Math.abs(x)+Math.abs(y)+Math.abs(z)!=1) continue;
+                        BlockPos pos = center.offset(x,y,z);
+                        if (!visited.add(pos) || !world.hasChunkAt(pos) || !world.getWorldBorder().isWithinBounds(pos)
+                                || !world.mayInteract(p,pos)) continue;
+                        BlockState s = world.getBlockState(pos);
+                        if (!s.is(origin.getBlock()) || s.hasBlockEntity() || s.getDestroySpeed(world,pos)<0
+                                || !p.hasCorrectToolForDrops(s)) continue;
+                        // Use the player's break path for permissions, drops, enchantments and wear.
+                        if (p.gameMode.destroyBlock(pos) && !world.getBlockState(pos).is(origin.getBlock())) {
+                            mined++;
+                            queue.addLast(pos);
+                        }
+                    }
+                }
+                return mined;
+            }
+        """;
+}

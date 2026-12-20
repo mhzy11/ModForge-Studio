@@ -9,6 +9,9 @@ public static class Exporter
     public static string Write(ModProject p, string parent)
     {
         p.Validate();
+        foreach (var behavior in p.Behaviors) behavior.Check(building: true);
+        bool events = p.Behaviors.Any(b => b.Enabled);
+        if (!events && p.Items.Count == 0) throw new InvalidDataException("请启用至少一个行为或添加物品。");
         bool fabric = p.Loader == Loader.Fabric;
         string folder = Path.Combine(parent, $"{p.Id}-{p.Loader}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
         Directory.CreateDirectory(folder);
@@ -71,6 +74,7 @@ public static class Exporter
                 }
             }
             """;
+        if (events && fabric) target += "\nloom { mixin { defaultRefmapName = '" + p.Id + ".refmap.json' } }\n";
         Put("build.gradle", $$"""
             plugins {
                 {{plugin}}
@@ -92,6 +96,7 @@ public static class Exporter
                 id = p.Id,
                 version = "1.0.0",
                 name = p.Name,
+                mixins = events ? new[] { p.Id + ".mixins.json" } : Array.Empty<string>(),
                 entrypoints = new { main = new[] { $"studio.modforge.m_{p.Id}.Main" } },
                 depends = new { fabricloader = ">=0.16.14", minecraft = "1.21.1", java = ">=21" }
             });
@@ -128,7 +133,7 @@ public static class Exporter
                 versionRange="[21.1.172,21.2)"
                 ordering="NONE"
                 side="BOTH"
-                """);
+                """ + (events ? $"\n[[mixins]]\nconfig=\"{p.Id}.mixins.json\"\n" : ""));
             header = """
                 import net.neoforged.bus.api.IEventBus;
                 import net.neoforged.fml.common.Mod;
@@ -184,7 +189,9 @@ public static class Exporter
                 }
             }
             """);
+        BehaviorCompiler.Write(p, Put);
         Put("README.txt", $"Minecraft 1.21.1 / {p.Loader} / JDK 21 / Gradle 8.12.1\ngradle runClient\ngradle build\n\n" +
+            string.Join("\n", p.Behaviors.Where(b => b.Enabled).Select(b => $"{b.Entry.Title} → {b.Name}")) + "\n" +
             string.Join("\n", p.Items.Select(i => $"/give @s {p.Id}:{i.Id}")));
         return folder;
     }

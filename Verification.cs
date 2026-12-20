@@ -41,6 +41,20 @@ internal static class Verification
             catch (InvalidDataException) { }
         }
         var window = new MainWindow(verification: true);
+        // The executable icon is rendered from the same vector mark as the window.
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+            context.DrawImage((ImageSource)window.FindResource("Logo"), new Rect(12, 0, 232, 256));
+        var icon = new RenderTargetBitmap(256, 256, 96, 96, PixelFormats.Pbgra32);
+        icon.Render(visual);
+        byte[] pixels = Textures.Encode(icon);
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(root, "Studio.ico"))))
+        {
+            writer.Write(new byte[] { 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0 });
+            writer.Write(pixels.Length);
+            writer.Write(22);
+            writer.Write(pixels);
+        }
         var rootPanel = (FrameworkElement)window.Content;
         var size = new Size(1260, 760);
         rootPanel.Measure(size);
@@ -61,5 +75,61 @@ internal static class Verification
         Require(((ModItem)tree.SelectedItem).Stack == 32);
         var dialog = new ProjectDialog(null, p);
         Require(((ListBox)dialog.FindName("Loaders")).SelectedIndex == 1);
+        var sample = ModProject.Mining();
+        var graph = sample.Behaviors.Single();
+        graph.Check(true);
+        try { graph.Connect(graph.Nodes[2], true, 2); throw new InvalidOperationException("cycle accepted"); }
+        catch (InvalidDataException) { Require(graph.Nodes[2].Otherwise == null); }
+        graph.Connect(graph.Nodes[1], true, 5);
+        graph.Check(true);
+        graph.Connect(graph.Nodes[1], true, null);
+        sample.Save(Path.Combine(root, "VeinHarvest.mfs"));
+        sample = ModProject.Read(Path.Combine(root, "VeinHarvest.mfs"));
+        window.SetProject(sample, null);
+        rootPanel.Measure(size);
+        rootPanel.Arrange(new Rect(size));
+        rootPanel.UpdateLayout();
+        var screenshot = new RenderTargetBitmap(1260, 760, 96, 96, PixelFormats.Pbgra32);
+        screenshot.Render(rootPanel);
+        File.WriteAllBytes(Path.Combine(root, "blueprint.png"), Textures.Encode(screenshot));
+        var board = (BlueprintView)window.FindName("Blueprint");
+        var slider = (Slider)board.FindName("Amount");
+        slider.Value = 37;
+        Require(sample.Behaviors[0].Nodes[3].Amount == 37);
+        slider.Value = 16;
+        var adjacency = (Button)board.FindName("Adjacency");
+        adjacency.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(sample.Behaviors[0].Nodes[3].Diagonal);
+        adjacency.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!sample.Behaviors[0].Nodes[3].Diagonal);
+        foreach (var loader in Enum.GetValues<Loader>())
+        {
+            sample.Loader = loader;
+            Exporter.Write(sample, root);
+        }
+        sample.Behaviors.Add(Behavior.Welcome());
+        sample.Id = "event_test";
+        foreach (var loader in Enum.GetValues<Loader>())
+        {
+            sample.Loader = loader;
+            Exporter.Write(sample, root);
+        }
+        sample.Behaviors[1].Enabled = false;
+        sample.Behaviors[0].Nodes[3].Amount = 5;
+        sample.Behaviors[0].Nodes[3].Diagonal = true;
+        sample.Behaviors[0].Connect(sample.Behaviors[0].Nodes[1], true, 5);
+        var output = new Dictionary<string, string>();
+        BehaviorCompiler.Write(sample, (name, contents) => output[name] = contents);
+        var codeText = output.Single(pair => pair.Key.EndsWith("Flows.java")).Value;
+        Require(!codeText.Contains("Joined(") && codeText.Contains("state, 5, true)") && codeText.Contains("? 3 : 5"));
+        var behavior = sample.Behaviors[0];
+        behavior.Remove(behavior.Nodes[2]);
+        try { behavior.Check(true); throw new InvalidOperationException("unreachable action accepted"); }
+        catch (InvalidDataException) { }
+        behavior.Connect(behavior.Nodes[1], false, 4);
+        behavior.Check(true);
+        var v1 = JsonSerializer.Deserialize<ModProject>("""{"Format":1,"Name":"Old","Id":"old_mod"}""")!;
+        v1.Validate();
+        Require(v1.Behaviors.Count == 0);
     }
 }

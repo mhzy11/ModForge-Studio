@@ -25,8 +25,9 @@ public partial class MainWindow : Window
         if (!verification) Closing += CloseCheck;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
-        SetProject(project, null);
-        Report("已打开示例项目。选择资源编辑属性，或新建自己的模组。");
+        Blueprint.Changed += () => { dirty = true; TitleBar(); };
+        SetProject(verification ? project : ModProject.Mining(), null);
+        Report("连锁采集示例  ·  在生存模式潜行挖掘矿石，沿同种矿石自动扩展。");
     }
 
     void Report(string text)
@@ -35,6 +36,7 @@ public partial class MainWindow : Window
         if (Log.Text.Length > 160000) Log.Text = Log.Text[^100000..];
         Log.AppendText($"[{DateTime.Now:HH:mm:ss}]  {text}\n");
         Log.ScrollToEnd();
+        BuildLog.ScrollToEnd();
     }
     void Warn(string text)
     {
@@ -47,8 +49,34 @@ public partial class MainWindow : Window
         Settings.Content = $"1.21.1   /   {project.Loader}   ▾";
         Count.Text = project.Items.Count.ToString();
         ProjectLabel.Text = project.Name;
+        ModLabel.Text = project.Name + "   /   " + project.Id;
     }
-    void SetProject(ModProject p, string? file)
+    void Examples(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var sample in new[] { ModProject.Mining(), new ModProject() })
+        {
+            var item = new MenuItem { Header = sample.Items.Count == 0 ? "连锁采集  ·  纯行为" : "烈焰之剑  ·  物品与模型" };
+            item.Click += (_, _) => { if (Idle() && Leave()) { SetProject(sample, null); Report("已载入示例  ·  " + project.Name); } };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+    void ChooseMode(object sender, RoutedEventArgs e) { if (Valid()) Mode(sender == GraphTab); }
+    void Mode(bool graph)
+    {
+        ItemsView.Visibility = graph ? Visibility.Collapsed : Visibility.Visible;
+        Blueprint.Visibility = graph ? Visibility.Visible : Visibility.Collapsed;
+        GraphTab.Foreground = (Brush)FindResource(graph ? "Orange" : "Ink");
+        ItemTab.Foreground = (Brush)FindResource(graph ? "Ink" : "Orange");
+        Drawer.Visibility = Visibility.Collapsed;
+    }
+    void ToggleConsole(object sender, RoutedEventArgs e)
+    {
+        Drawer.Visibility = Drawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        BuildLog.ScrollToEnd();
+    }
+    internal void SetProject(ModProject p, string? file)
     {
         project = p;
         path = file;
@@ -56,16 +84,28 @@ public partial class MainWindow : Window
         invalid = false;
         Reveal.IsEnabled = false;
         output = null;
-        ShowItem(p.Items[0]);
+        Blueprint.Bind(project);
+        Mode(p.Behaviors.Count > 0);
+        ShowItem(p.Items.FirstOrDefault());
     }
-    void ShowItem(ModItem item)
+    void ShowItem(ModItem? item)
     {
         syncing = true;
-        current = item;
+        current = item!;
         Tree.ItemsSource = Assets.ItemsSource = project.Items;
         Tree.Items.Refresh();
         Assets.Items.Refresh();
         Tree.SelectedItem = Assets.SelectedItem = item;
+        ItemInspector.Visibility = item == null ? Visibility.Collapsed : Visibility.Visible;
+        if (item == null)
+        {
+            Model.Content = null;
+            Preview.Source = null;
+            SelectedName.Text = "当前项目没有物品";
+            Identity.Text = "使用左下角按钮添加武器或材料";
+            TitleBar(); syncing = false;
+            return;
+        }
         Tree.ScrollIntoView(item);
         Assets.ScrollIntoView(item);
         EditName.Text = item.Name;
@@ -143,6 +183,7 @@ public partial class MainWindow : Window
     }
     bool Valid()
     {
+        if (Blueprint.Problem != "") { Warn(Blueprint.Problem); return false; }
         if (invalid) Warn(Error.Text);
         return !invalid;
     }
@@ -199,7 +240,7 @@ public partial class MainWindow : Window
         SetProject(dialog.Result, null);
         dirty = true;
         TitleBar();
-        Report("已创建项目，附带一把可编辑的示例武器。");
+        Report("已创建项目  ·  " + project.Name);
     }
     void Open(object sender, RoutedEventArgs e)
     {
@@ -238,11 +279,11 @@ public partial class MainWindow : Window
     }
     void Delete(object sender, RoutedEventArgs e)
     {
-        if (project.Items.Count == 1) { Warn("请至少保留一个资源。"); return; }
+        if (project.Items.Count == 1 && project.Behaviors.Count == 0) { Warn("请至少保留一个资源或行为。"); return; }
         if (MessageBox.Show(this, $"删除「{current.Name}」？", Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         project.Items.Remove(current);
         dirty = true;
-        ShowItem(project.Items[0]);
+        ShowItem(project.Items.FirstOrDefault());
     }
     void Recolor(object sender, RoutedEventArgs e)
     {
@@ -298,7 +339,8 @@ public partial class MainWindow : Window
         var tokenSource = task = new CancellationTokenSource();
         Build.IsEnabled = Settings.IsEnabled = false;
         Stop.IsEnabled = true;
-        PanelTab(LogTab, e);
+        if (Blueprint.Visibility == Visibility.Visible) Drawer.Visibility = Visibility.Visible;
+        else PanelTab(LogTab, e);
         try
         {
             var folder = Exporter.Write(project, Path.Combine(Path.GetDirectoryName(path!)!, "ModForgeBuilds"));

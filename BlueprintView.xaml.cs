@@ -1,0 +1,399 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace ModForgeStudio;
+
+public partial class BlueprintView : UserControl
+{
+    ModProject project = null!;
+    Behavior? flow;
+    FlowNode? selected, source, drag;
+    bool locked, negative, panning;
+    Point start;
+    double scale = 1, offsetX, offsetY;
+    const int WidthCard = 184, HeightCard = 116;
+    const string Help = "点击输出端，再点目标节点连线   ·   右键端口断开   ·   拖动画布平移";
+    public event Action? Changed;
+    public string Problem => InputError.Text;
+    static Brush ColorOf(string value) => (Brush)new BrushConverter().ConvertFromString(value)!;
+    static Brush Tint(FlowNode n) => ColorOf(n.Event ? "#FF9957" : n.Condition ? "#65D6CC" : "#B29AFF");
+    static Visibility VisibleIf(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+    public BlueprintView() { InitializeComponent(); }
+
+    public void Bind(ModProject p)
+    {
+        project = p;
+        InputError.Text = "";
+        ShowFlow(p.Behaviors.FirstOrDefault());
+    }
+    void RefreshList()
+    {
+        locked = true;
+        Flows.ItemsSource = project.Behaviors;
+        Flows.Items.Refresh();
+        Flows.SelectedItem = flow;
+        FlowCount.Text = project.Behaviors.Count.ToString();
+        locked = false;
+    }
+    void ShowFlow(Behavior? next)
+    {
+        flow = next;
+        source = null;
+        drag = null;
+        selected = null;
+        RefreshList();
+        Inspector.Visibility = VisibleIf(flow != null);
+        Empty.Visibility = VisibleIf(flow == null);
+        Cards.Children.Clear();
+        Wires.Children.Clear();
+        Tip.Text = Help;
+        PathLabel.Text = "事件蓝图";
+        if (flow == null) return;
+        locked = true;
+        FlowName.Text = flow.Name;
+        locked = false;
+        Ore.IsEnabled = Logs.IsEnabled = Chain.IsEnabled = flow.Entry.Kind == NodeKind.BlockBroken;
+        SelectNode(flow.Nodes.FirstOrDefault(n => n.Kind == NodeKind.Chain) ?? flow.Entry);
+        FitBoard();
+    }
+    void SelectFlow(object sender, SelectionChangedEventArgs e)
+    {
+        if (locked || Flows.SelectedItem is not Behavior next || flow == next) return;
+        if (Problem != "") { RefreshList(); return; }
+        ShowFlow(next);
+    }
+    void Check()
+    {
+        if (flow == null) return;
+        PathLabel.Text = flow.Name + "    /    事件蓝图";
+        EnabledButton.Content = flow.Enabled ? "●  已启用" : "○  已停用";
+        EnabledButton.Foreground = ColorOf(flow.Enabled ? "#72DFB4" : "#B6BCC6");
+        Counts.Text = $"{flow.Nodes.Count} 个节点   ·   {flow.Nodes.Sum(n => (n.Next != null ? 1 : 0) + (n.Otherwise != null ? 1 : 0))} 条连线";
+        try
+        {
+            flow.Check(true);
+            CheckText.Text = flow.Enabled ? "✓  节点连接有效" : "此行为将从构建中排除";
+            CheckText.Foreground = EnabledButton.Foreground;
+        }
+        catch (InvalidDataException ex) { CheckText.Text = ex.Message; CheckText.Foreground = ColorOf("#FFAC76"); }
+    }
+    void Edited() { Changed?.Invoke(); Check(); }
+    void NewFlow(object sender, RoutedEventArgs e)
+    {
+        if (Problem != "") return;
+        var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Option(string text, Func<Behavior> factory)
+        {
+            var mi = new MenuItem { Header = text };
+            mi.Click += (_, _) => Create(factory());
+            menu.Items.Add(mi);
+        }
+        Option("事件  ·  方块破坏后", () => Blank(NodeKind.BlockBroken));
+        Option("事件  ·  玩家加入", () => Blank(NodeKind.Joined));
+        menu.Items.Add(new Separator());
+        Option("模板  ·  连锁采集", Behavior.Vein);
+        Option("模板  ·  入服欢迎", Behavior.Welcome);
+        menu.IsOpen = true;
+    }
+    static Behavior Blank(NodeKind kind) => new() { Name = FlowNode.Label(kind), Nodes = [new() { Id = 1, Kind = kind, X = 52, Y = 85 }] };
+    void Create(Behavior b)
+    {
+        if (project.Behaviors.Count >= 32) { Tip.Text = "每个项目最多支持 32 个行为。"; return; }
+        var name = b.Name;
+        int index = 2;
+        while (project.Behaviors.Any(x => x.Name == b.Name)) b.Name = name + " " + index++;
+        project.Behaviors.Add(b);
+        ShowFlow(b);
+        Edited();
+    }
+    void Toggle(object sender, RoutedEventArgs e)
+    {
+        if (flow == null) return;
+        flow.Enabled = !flow.Enabled;
+        RefreshList(); Edited();
+    }
+    void RemoveFlow(object sender, RoutedEventArgs e)
+    {
+        if (flow == null) return;
+        if (project.Items.Count == 0 && project.Behaviors.Count == 1) { Tip.Text = "请先添加其他行为或物品。"; return; }
+        if (MessageBox.Show(Window.GetWindow(this), $"删除「{flow.Name}」及其所有节点？", "全局行为", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        project.Behaviors.Remove(flow);
+        Bind(project); Edited();
+    }
+    void Rename(object sender, TextChangedEventArgs e)
+    {
+        if (locked || flow == null) return;
+        if (!ModProject.ValidName(FlowName.Text)) { InputError.Text = "请输入行为名称。"; return; }
+        flow.Name = FlowName.Text;
+        InputError.Text = selected?.Kind == NodeKind.Message && string.IsNullOrWhiteSpace(Message.Text) ? "请输入提示文字。" : "";
+        RefreshList(); Edited();
+    }
+    void EditMessage(object sender, TextChangedEventArgs e)
+    {
+        if (locked || selected == null) return;
+        if (string.IsNullOrWhiteSpace(Message.Text) || Message.Text.Any(char.IsControl))
+        { InputError.Text = "名称和提示文字不能为空或包含控制符。"; return; }
+        InputError.Text = "";
+        if (!ModProject.ValidName(FlowName.Text)) InputError.Text = "请输入行为名称。";
+        selected.Text = Message.Text;
+        Edited(); Draw();
+    }
+    void ToggleDiagonal(object sender, RoutedEventArgs e)
+    {
+        if (selected == null) return;
+        if (Problem != "") return;
+        selected.Diagonal = !selected.Diagonal;
+        Edited(); SelectNode(selected);
+    }
+    void ChangeAmount(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (locked || selected == null) return;
+        selected.Amount = (int)Amount.Value;
+        Number.Text = selected.Amount.ToString();
+        Edited(); Draw();
+    }
+
+    void SelectNode(FlowNode n)
+    {
+        if (flow == null) return;
+        selected = n;
+        locked = true;
+        NodeTitle.Text = n.Title;
+        NodeTitle.Foreground = Tint(n);
+        Description.Text = n.Kind switch
+        {
+            NodeKind.BlockBroken => "玩家成功破坏方块后触发。连锁采集产生的破坏不会重复触发本模组。",
+            NodeKind.Joined => "玩家进入服务器或单人世界后触发。",
+            NodeKind.Sneaking => "潜行时走“是”分支，否则走“否”分支。",
+            NodeKind.Survival => "仅生存模式走“是”分支。",
+            NodeKind.Ore => "检查原版矿石、远古残骸和 c:ores 标签。不会把普通石头当作矿石。",
+            NodeKind.Logs => "检查被破坏方块是否带有 minecraft:logs 标签。",
+            NodeKind.Chain => "在生存模式采集相邻的同种方块，按工具消耗耐久。不会跨未加载区块或采集方块实体。",
+            NodeKind.Message => "在操作栏显示文字。支持 {player} 玩家名和 {count} 本次额外采集数。",
+            _ => "为触发事件的玩家增加经验值。"
+        };
+        Numeric.Visibility = VisibleIf(n.Kind is NodeKind.Chain or NodeKind.Experience);
+        ValueLabel.Text = n.Kind == NodeKind.Chain ? "额外采集上限" : "经验值";
+        Amount.Value = n.Amount; Number.Text = n.Amount.ToString();
+        Adjacency.Visibility = VisibleIf(n.Kind == NodeKind.Chain);
+        Adjacency.Content = n.Diagonal ? "26 邻域  ·  含斜角   ⇄" : "6 邻域  ·  仅共面   ⇄";
+        MessageProps.Visibility = VisibleIf(n.Kind == NodeKind.Message);
+        Message.Text = n.Text;
+        RemoveButton.Visibility = VisibleIf(!n.Event);
+        Connections.Children.Clear();
+        void Link(bool no)
+        {
+            var target = flow.Nodes.FirstOrDefault(x => x.Id == (no ? n.Otherwise : n.Next));
+            var b = new Button { Content = (n.Condition ? (no ? "否" : "是") : "执行") + "   →   " + (target?.Title ?? "结束"), Style = (Style)FindResource("Solid"), Margin = new Thickness(0, 7, 0, 0), ToolTip = "点击连接到其他节点，右键断开" };
+            b.Click += (_, _) => Begin(n, no);
+            b.MouseRightButtonDown += (_, e) => { e.Handled = true; Disconnect(n, no); };
+            Connections.Children.Add(b);
+        }
+        Link(false); if (n.Condition) Link(true);
+        locked = false;
+        Check(); Draw();
+    }
+    void Add(object sender, RoutedEventArgs e)
+    {
+        if (flow == null) { Tip.Text = "请先新建一个全局行为。"; return; }
+        if (Problem != "") return;
+        if (flow.Nodes.Count >= 64) { Tip.Text = "单个行为最多 64 个节点。"; return; }
+        var kind = Enum.Parse<NodeKind>((string)((Button)sender).Tag);
+        var prev = source ?? selected!;
+        bool no = source != null && negative;
+        int id = 1;
+        while (flow.Nodes.Any(n => n.Id == id)) id++;
+        var node = new FlowNode { Kind = kind, Id = id, X = Math.Min(prev.X + 236, 3950), Y = prev.Y };
+        for (int i = 0; flow.Nodes.Any(n => Math.Abs(n.X - node.X) < 200 && Math.Abs(n.Y - node.Y) < 132); i++)
+        { node.X = 42 + i % 5 * 236; node.Y = 55 + i / 5 * 160; }
+        flow.Nodes.Add(node);
+        if (source != null || prev.Next == null) flow.Connect(prev, no, node.Id);
+        EndLink(); SelectNode(node); Edited(); FitBoard();
+    }
+    void RemoveNode(object sender, RoutedEventArgs e)
+    {
+        if (flow == null || selected == null || selected.Event || Problem != "") return;
+        flow.Remove(selected);
+        EndLink(); SelectNode(flow.Entry); Edited();
+    }
+    void Begin(FlowNode n, bool no)
+    {
+        if (Problem != "") return;
+        source = n; negative = no;
+        SelectNode(n);
+        Tip.Text = "从「" + n.Title + "」" + (n.Condition ? (no ? "否" : "是") : "") + "连接  ·  点击目标节点，或从节点库添加   ·   右键取消";
+    }
+    void Disconnect(FlowNode n, bool no)
+    {
+        if (flow == null || Problem != "") return;
+        flow.Connect(n, no, null);
+        EndLink(); SelectNode(n); Edited();
+    }
+    void EndLink() { source = null; Tip.Text = Help; }
+    void Abort(object sender, MouseButtonEventArgs e) { EndLink(); Draw(); }
+    void ClickNode(FlowNode n, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (flow == null || Problem != "") return;
+        if (source != null)
+        {
+            try { flow.Connect(source, negative, n.Id); EndLink(); SelectNode(n); Edited(); }
+            catch (InvalidDataException ex) { EndLink(); Tip.Text = ex.Message; Draw(); }
+            return;
+        }
+        SelectNode(n);
+        drag = n; start = e.GetPosition(Stage);
+        Stage.CaptureMouse();
+    }
+    void Pan(object sender, MouseButtonEventArgs e)
+    {
+        if (source != null) { EndLink(); Draw(); return; }
+        panning = true; start = e.GetPosition(Stage); Stage.CaptureMouse();
+    }
+    void FinishDrag(object sender, MouseButtonEventArgs e)
+    {
+        drag = null; panning = false; Stage.ReleaseMouseCapture();
+    }
+    void Move(object sender, MouseEventArgs e)
+    {
+        if (!Stage.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
+        var point = e.GetPosition(Stage);
+        var delta = point - start;
+        start = point;
+        if (panning) { offsetX += delta.X; offsetY += delta.Y; ApplyTransform(); }
+        else if (drag != null)
+        {
+            drag.X = Math.Clamp(drag.X + (int)Math.Round(delta.X / scale), 0, 4000);
+            drag.Y = Math.Clamp(drag.Y + (int)Math.Round(delta.Y / scale), 0, 2600);
+            foreach (FrameworkElement element in Cards.Children)
+                if (element.Tag == drag) { Canvas.SetLeft(element, drag.X); Canvas.SetTop(element, drag.Y); }
+            DrawWires(); Edited();
+        }
+    }
+    void ApplyTransform()
+    {
+        Transform.Matrix = new Matrix(scale, 0, 0, scale, offsetX, offsetY);
+        ZoomText.Text = $"{Math.Round(scale * 100)}%";
+    }
+    void FitBoard()
+    {
+        if (flow == null || Stage.ActualWidth < 2 || Stage.ActualHeight < 2) return;
+        int left = flow.Nodes.Min(n => n.X), top = flow.Nodes.Min(n => n.Y);
+        double w = flow.Nodes.Max(n => n.X) + WidthCard - left, h = flow.Nodes.Max(n => n.Y) + HeightCard - top;
+        scale = Math.Clamp(Math.Min((Stage.ActualWidth - 94) / w, (Stage.ActualHeight - 96) / h), .08, 1.14);
+        offsetX = (Stage.ActualWidth - w * scale) / 2 - left * scale;
+        offsetY = (Stage.ActualHeight - h * scale) / 2 - top * scale;
+        ApplyTransform();
+    }
+    void StageChanged(object sender, SizeChangedEventArgs e) => FitBoard();
+    void Fit(object sender, RoutedEventArgs e) => FitBoard();
+    void Zoom(double ratio, Point? cursor = null)
+    {
+        var pivot = cursor ?? new Point(Stage.ActualWidth / 2, Stage.ActualHeight / 2);
+        var next = Math.Clamp(scale * ratio, .08, 2);
+        offsetX = pivot.X - (pivot.X - offsetX) * next / scale;
+        offsetY = pivot.Y - (pivot.Y - offsetY) * next / scale;
+        scale = next; ApplyTransform();
+    }
+    void Smaller(object sender, RoutedEventArgs e) => Zoom(.85);
+    void Larger(object sender, RoutedEventArgs e) => Zoom(1.15);
+    void Wheel(object sender, MouseWheelEventArgs e) => Zoom(e.Delta > 0 ? 1.1 : 1 / 1.1, e.GetPosition(Stage));
+
+    static int PortY(FlowNode n, bool no) => n.Condition ? (no ? 94 : 64) : 78;
+    void DrawWires()
+    {
+        Wires.Children.Clear();
+        if (flow == null) return;
+        foreach (var n in flow.Nodes)
+            foreach (bool no in new[] { false, true })
+            {
+                var to = flow.Nodes.FirstOrDefault(x => x.Id == (no ? n.Otherwise : n.Next));
+                if (to == null) continue;
+                double x = n.X + WidthCard, y = n.Y + PortY(n, no), a = to.X, b = to.Y + 78;
+                var geometry = new PathGeometry();
+                var path = new PathFigure { StartPoint = new Point(x, y) };
+                geometry.Figures.Add(path);
+                if (a >= x + 20)
+                {
+                    var bend = Math.Max(25, (a - x) * .5);
+                    path.Segments.Add(new BezierSegment(new(x + bend, y), new(a - bend, b), new(a, b), true));
+                }
+                else
+                {
+                    var mid = Math.Abs(n.Y - to.Y) > HeightCard ? (n.Y + to.Y + HeightCard) * .5 : Math.Max(n.Y, to.Y) + HeightCard + 30;
+                    path.Segments.Add(new BezierSegment(new(x + 38, y), new(x + 38, mid), new(x, mid), true));
+                    path.Segments.Add(new LineSegment(new(a, mid), true));
+                    path.Segments.Add(new BezierSegment(new(a - 38, mid), new(a - 38, b), new(a, b), true));
+                }
+                Wires.Children.Add(new System.Windows.Shapes.Path { Data = geometry, Stroke = no ? ColorOf("#EB908A") : Tint(n), StrokeThickness = 2.4 });
+            }
+    }
+    void Draw()
+    {
+        Cards.Children.Clear(); DrawWires();
+        if (flow == null) return;
+        foreach (var node in flow.Nodes)
+        {
+            var tint = Tint(node);
+            var content = new Canvas();
+            var card = new Border
+            {
+                Tag = node,
+                CornerRadius = new CornerRadius(9),
+                Width = WidthCard,
+                Height = HeightCard,
+                Background = ColorOf("#232934"),
+                BorderThickness = new Thickness(1.8),
+                BorderBrush = selected == node ? tint : ColorOf("#485261"),
+                Child = content,
+                Cursor = Cursors.Hand
+            };
+            Canvas.SetLeft(card, node.X); Canvas.SetTop(card, node.Y);
+            Cards.Children.Add(card);
+            card.MouseLeftButtonDown += (_, e) => ClickNode(node, e);
+            void Put(UIElement element, double x, double y)
+            { Canvas.SetLeft(element, x); Canvas.SetTop(element, y); content.Children.Add(element); }
+            void Caption(string text, double x, double y, double size, Brush color, double width)
+            {
+                Put(new TextBlock
+                {
+                    Text = text,
+                    FontSize = size,
+                    Foreground = color,
+                    Width = width,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    FontWeight = size >= 14 ? FontWeights.SemiBold : FontWeights.Normal,
+                    IsHitTestVisible = false
+                }, x, y);
+            }
+            Put(new Border { Width = WidthCard - 4, Height = 36, CornerRadius = new CornerRadius(7, 7, 0, 0), Background = tint, Opacity = .13 }, 0, 0);
+            Caption(node.Event ? "⚡  事件" : node.Condition ? "◆  条件" : "▶  动作", 12, 8, 13, tint, 115);
+            Caption($"#{node.Id:00}", 142, 9, 12, tint, 39);
+            Caption(node.Title, 15, 47, 16, Brushes.White, 136);
+            Caption(node.Summary, 15, 82, 12, ColorOf("#B4BDCB"), node.Condition ? 128 : 145);
+            if (!node.Event) Put(new Ellipse { Width = 12, Height = 12, Fill = ColorOf("#CBD2DD"), Stroke = ColorOf("#202631"), StrokeThickness = 2 }, -8, 70);
+            void Port(bool no)
+            {
+                int y = PortY(node, no) - 2;
+                Brush color = no ? ColorOf("#EB908A") : tint;
+                if (node.Condition) Caption(no ? "否" : "是", 151, y - 9, 12, color, 20);
+                bool linked = (no ? node.Otherwise : node.Next) != null || (source == node && negative == no);
+                var port = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Width = 26,
+                    Height = 26,
+                    ToolTip = "点击连线，右键断开",
+                    Child = new Ellipse { Width = 14, Height = 14, Stroke = color, StrokeThickness = 2.6, Fill = linked ? color : ColorOf("#161A20") }
+                };
+                Put(port, WidthCard - 15, y - 13);
+                port.MouseLeftButtonDown += (_, e) => { e.Handled = true; Begin(node, no); };
+                port.MouseRightButtonDown += (_, e) => { e.Handled = true; Disconnect(node, no); };
+            }
+            Port(false); if (node.Condition) Port(true);
+        }
+    }
+}
