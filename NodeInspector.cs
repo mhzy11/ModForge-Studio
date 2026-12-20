@@ -5,9 +5,9 @@ namespace ModForgeStudio;
 
 public partial class BlueprintView
 {
-    int group;
+    int group = 3;
     static readonly NodeKind[][] LibraryGroups = [
-        [NodeKind.SortBag,NodeKind.Call,NodeKind.Message,NodeKind.Experience,NodeKind.Chain],
+        [NodeKind.BagRead,NodeKind.BagMerge,NodeKind.BagOrder,NodeKind.BagWrite,NodeKind.Call,NodeKind.Message,NodeKind.Experience,NodeKind.Chain],
         [NodeKind.CanSort,NodeKind.HasSpace,NodeKind.HandEmpty,NodeKind.HealthBelow,NodeKind.Sneaking,NodeKind.Survival,NodeKind.Ore,NodeKind.Logs],
         [NodeKind.Set,NodeKind.Add,NodeKind.Flip,NodeKind.Compare]
     ];
@@ -16,10 +16,12 @@ public partial class BlueprintView
     {
         group = index;
         VariablesButton.Content = $"变量管理    ·    {project.Variables.Count}";
-        var buttons = new[] { ActionGroup, ConditionGroup, VariableGroup };
+        var buttons = new[] { ActionGroup, ConditionGroup, VariableGroup, CustomGroup };
         for (int i = 0; i < buttons.Length; i++)
             buttons[i].Foreground = i == group ? ColorOf("#FFAA70") : ColorOf("#B4BDCB");
         Library.Children.Clear();
+        CustomActions.Visibility = VisibleIf(index == 3);
+        if (index == 3) { ShowCustom(); return; }
         foreach (var kind in LibraryGroups[index])
         {
             bool needsBlock = kind is NodeKind.Chain or NodeKind.Ore or NodeKind.Logs;
@@ -92,9 +94,9 @@ public partial class BlueprintView
                 b => b.Name + "   #" + b.Entry.Target, b => n.Target = b.Entry.Target);
             if (target != null) ButtonFor("打开函数   →").Click += (_, _) => { if (Problem == "") ShowFlow(target); };
         }
-        if (n.Kind == NodeKind.SortBag)
+        if (n.Kind is NodeKind.SortBag or NodeKind.BagOrder)
         {
-            Option(n.Merge ? "合并堆叠   ·   开" : "合并堆叠   ·   关", () => n.Merge = !n.Merge);
+            if (n.Kind == NodeKind.SortBag) Option(n.Merge ? "合并堆叠   ·   开" : "合并堆叠   ·   关", () => n.Merge = !n.Merge);
             Option(n.ByCount ? "数量降序   ⇄" : "物品 ID 升序   ⇄", () => n.ByCount = !n.ByCount);
         }
         if (!n.UsesVariable) return;

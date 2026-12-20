@@ -89,14 +89,25 @@ internal static class InputCompiler
                 for(int i=9;i<36;i++) if(p.getInventory().getItem(i).isEmpty())return true;
                 return false;
             }
-            private static boolean sortBag(ServerPlayer p,boolean merge,boolean byCount) {
+            private static boolean readBag(ServerPlayer p,Context ctx) {
                 if(!canSort(p))return false;
                 var inv=p.getInventory();
-                List<ItemStack> result=new ArrayList<>(27);
+                ctx.original=new ArrayList<>(27);
+                ctx.work=new ArrayList<>(27);
                 for(int i=9;i<36;i++){
-                    ItemStack in=inv.getItem(i).copy();
+                    ItemStack item=inv.getItem(i).copy();
+                    ctx.original.add(item);
+                    ctx.work.add(item.copy());
+                }
+                return true;
+            }
+            private static boolean mergeBag(ServerPlayer p,Context ctx) {
+                if(ctx.work==null)return false;
+                var inv=p.getInventory();
+                List<ItemStack> result=new ArrayList<>(27);
+                for(ItemStack in:ctx.work){
                     if(in.isEmpty())continue;
-                    if(merge && in.isStackable()){
+                    if(in.isStackable()){
                         for(ItemStack out:result){
                             if(!out.isStackable() || !ItemStack.isSameItemSameComponents(out,in))continue;
                             int room=Math.min(inv.getMaxStackSize(),out.getMaxStackSize())-out.getCount();
@@ -108,9 +119,24 @@ internal static class InputCompiler
                     }
                     if(!in.isEmpty())result.add(in);
                 }
+                ctx.work=result;
+                return true;
+            }
+            private static boolean orderBag(Context ctx,boolean byCount) {
+                if(ctx.work==null)return false;
+                ctx.work.removeIf(ItemStack::isEmpty);
                 Comparator<ItemStack> ids=Comparator.comparing(s->BuiltInRegistries.ITEM.getKey(s.getItem()).toString());
                 Comparator<ItemStack> counts=Comparator.comparingInt(ItemStack::getCount).reversed();
-                result.sort(byCount?counts.thenComparing(ids):ids.thenComparing(counts));
+                ctx.work.sort(byCount?counts.thenComparing(ids):ids.thenComparing(counts));
+                return true;
+            }
+            private static boolean writeBag(ServerPlayer p,Context ctx) {
+                if(ctx.work==null || !canSort(p))return false;
+                var inv=p.getInventory();
+                for(int i=0;i<27;i++)if(!ItemStack.matches(inv.getItem(9+i),ctx.original.get(i)))return false;
+                var result=ctx.work;
+                ctx.work=null;
+                ctx.original=null;
                 for(int i=0;i<27;i++)inv.setItem(9+i,i<result.size()?result.get(i):ItemStack.EMPTY);
                 inv.setChanged();
                 p.inventoryMenu.broadcastChanges();

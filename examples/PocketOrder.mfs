@@ -1,5 +1,5 @@
 {
-  "Format": 3,
+  "Format": 4,
   "Behaviors": [
     {
       "Name": "\u4E00\u952E\u6574\u7406\u80CC\u5305",
@@ -98,7 +98,7 @@
       ]
     },
     {
-      "Name": "\u5408\u5E76\u5E76\u6392\u5E8F",
+      "Name": "\u6574\u7406\u80CC\u5305",
       "Enabled": true,
       "Nodes": [
         {
@@ -121,9 +121,63 @@
         },
         {
           "Id": 2,
-          "Kind": "SortBag",
+          "Kind": "BagRead",
           "X": 282,
           "Y": 55,
+          "Next": 3,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "Id": 3,
+          "Kind": "BagMerge",
+          "X": 522,
+          "Y": 55,
+          "Next": 4,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "Id": 4,
+          "Kind": "BagOrder",
+          "X": 42,
+          "Y": 264,
+          "Next": 5,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "Id": 5,
+          "Kind": "BagWrite",
+          "X": 282,
+          "Y": 264,
           "Next": null,
           "Otherwise": null,
           "Amount": 16,

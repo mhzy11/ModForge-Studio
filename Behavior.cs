@@ -6,7 +6,8 @@ namespace ModForgeStudio;
 public enum NodeKind
 {
     BlockBroken, Joined, Sneaking, Survival, Ore, Logs, Chain, Message, Experience,
-    KeyPressed, Function, Call, SortBag, CanSort, HandEmpty, HasSpace, HealthBelow, Set, Add, Compare, Flip
+    KeyPressed, Function, Call, SortBag, CanSort, HandEmpty, HasSpace, HealthBelow, Set, Add, Compare, Flip,
+    BagRead, BagMerge, BagOrder, BagWrite
 }
 
 public sealed class FlowNode
@@ -44,7 +45,11 @@ public sealed class FlowNode
         NodeKind.KeyPressed => "按键按下",
         NodeKind.Function => "函数入口",
         NodeKind.Call => "调用函数",
-        NodeKind.SortBag => "整理背包",
+        NodeKind.SortBag => "整理背包（旧版）",
+        NodeKind.BagRead => "读取主背包",
+        NodeKind.BagMerge => "合并同类堆叠",
+        NodeKind.BagOrder => "排列物品",
+        NodeKind.BagWrite => "写回主背包",
         NodeKind.CanSort => "可整理背包",
         NodeKind.HandEmpty => "主手为空",
         NodeKind.HasSpace => "背包有空位",
@@ -71,6 +76,10 @@ public sealed class FlowNode
         NodeKind.KeyPressed => $"键盘   [ {(char)Key} ]",
         NodeKind.Function => "共享调用者的变量",
         NodeKind.Call => "选择目标函数",
+        NodeKind.BagRead => "复制第 9–35 号槽",
+        NodeKind.BagMerge => "匹配物品与组件",
+        NodeKind.BagOrder => ByCount ? "数量降序" : "物品 ID 升序",
+        NodeKind.BagWrite => "检查并同步 27 格",
         NodeKind.SortBag => (ByCount ? "数量优先" : "物品 ID") + (Merge ? " · 合并堆叠" : " · 保留堆叠"),
         NodeKind.CanSort => "空光标 · 无外部容器",
         NodeKind.HandEmpty => "主手物品栏",

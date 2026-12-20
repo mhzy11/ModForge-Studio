@@ -19,13 +19,15 @@ internal static class BehaviorCompiler
                 private static final Map<ServerPlayer,int[]> saved=new WeakHashMap<>();
                 private static final class Context {
                     int count;
+                    boolean stopped;
+                    List<ItemStack> original, work;
                     final int[] local={ {{initial}} };
                     final int[] player;
                     Context(ServerPlayer p){ player=saved.computeIfAbsent(p, ignored -> local.clone()); }
                 }
             """);
         if (active.Any(b => b.Entry.Kind == NodeKind.BlockBroken)) methods.AppendLine(MiningRuntime);
-        if (active.SelectMany(b => b.Nodes).Any(n => n.Kind is NodeKind.SortBag or NodeKind.CanSort or NodeKind.HasSpace))
+        if (active.SelectMany(b => b.Nodes).Any(n => n.Kind is NodeKind.BagRead or NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite or NodeKind.SortBag or NodeKind.CanSort or NodeKind.HasSpace))
             methods.AppendLine(InputCompiler.BagRuntime);
         if (keys.Length > 0)
         {
@@ -70,7 +72,7 @@ internal static class BehaviorCompiler
         var code = new StringBuilder();
         code.AppendLine($"    private static void {name}(ServerPlayer p, BlockPos pos, BlockState state, Context ctx) {{");
         code.AppendLine($"        int step = {b.Entry.Id};");
-        code.AppendLine("        while (step != 0) {\n            switch (step) {");
+        code.AppendLine("        while (step != 0 && !ctx.stopped) {\n            switch (step) {");
         foreach (var node in b.Nodes)
         {
             int yes = node.Next ?? 0, no = node.Otherwise ?? 0;
@@ -85,7 +87,11 @@ internal static class BehaviorCompiler
                 NodeKind.Flip => Action($"{slot} = 1 - {slot}"),
                 NodeKind.Compare => Branch($"{slot} {FlowNode.Operators[node.Comparison]} {node.Value}"),
                 NodeKind.CanSort => Branch("canSort(p)"),
-                NodeKind.SortBag => Action($"sortBag(p,{(node.Merge ? "true" : "false")},{(node.ByCount ? "true" : "false")})"),
+                NodeKind.BagRead => Action("ctx.stopped = !readBag(p,ctx)"),
+                NodeKind.BagMerge => Action("ctx.stopped = !mergeBag(p,ctx)"),
+                NodeKind.BagOrder => Action($"ctx.stopped = !orderBag(ctx,{(node.ByCount ? "true" : "false")})"),
+                NodeKind.BagWrite => Action("ctx.stopped = !writeBag(p,ctx)"),
+                NodeKind.SortBag => Action($"ctx.stopped = !(readBag(p,ctx) && {(node.Merge ? "mergeBag(p,ctx) && " : "")}orderBag(ctx,{(node.ByCount ? "true" : "false")}) && writeBag(p,ctx))"),
                 NodeKind.HasSpace => Branch("hasSpace(p)"),
                 NodeKind.HandEmpty => Branch("p.getMainHandItem().isEmpty()"),
                 NodeKind.HealthBelow => Branch($"p.getHealth() < {node.Amount}"),

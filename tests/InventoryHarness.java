@@ -18,6 +18,9 @@ class ItemStack {
     int getCount(){return count;}
     boolean isEmpty(){return count==0;}
     boolean isStackable(){return max>1;}
+    static boolean matches(ItemStack a,ItemStack b){
+        return a.isEmpty() && b.isEmpty() || a.count==b.count && isSameItemSameComponents(a,b);
+    }
     static boolean isSameItemSameComponents(ItemStack a,ItemStack b){
         return a.id.equals(b.id)&&a.component.equals(b.component)&&a.max==b.max;
     }
@@ -30,7 +33,14 @@ class Inventory {
     ItemStack cursor=ItemStack.EMPTY;
     int sync;
     Inventory(){Arrays.fill(slots,ItemStack.EMPTY);}
-    ItemStack getItem(int i){return slots[i];}
+    boolean changeDuringRead;
+    ItemStack getItem(int i){
+        if(changeDuringRead && i==35){
+            changeDuringRead=false;
+            slots[9]=new ItemStack("new",2,64,"changed");
+        }
+        return slots[i];
+    }
     void setItem(int i,ItemStack item){
         if(i<9||i>=36)throw new AssertionError("changed protected slot");
         slots[i]=item;
@@ -93,6 +103,13 @@ class InventoryHarness {
         other.creative=true;other.tickCount+=10;Flows.key(other,82);
         other.creative=false;other.spectator=true;other.tickCount+=10;Flows.key(other,82);
         ok(other.inventoryMenu.sync==1);
+        var conflict=new ServerPlayer();
+        conflict.inventoryMenu.changeDuringRead=true;
+        Flows.key(conflict,82);
+        ok(conflict.inventoryMenu.sync==0 && conflict.inventoryMenu.slots[9].id.equals("new") && conflict.message.isEmpty());
+        conflict.tickCount+=10;
+        Flows.key(conflict,82);
+        ok(conflict.inventoryMenu.sync==1 && conflict.message.contains("1"));
         Random random=new Random(42);
         for(int k=0;k<500;k++){
             for(int i=0;i<s.length;i++){

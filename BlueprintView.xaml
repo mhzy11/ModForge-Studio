@@ -23,11 +23,19 @@
     <ScrollViewer MaxHeight="336" VerticalScrollBarVisibility="Auto">
      <StackPanel Margin="12,8,12,12">
       <DockPanel Margin="2,0,2,5"><TextBlock Text="节点库" FontWeight="SemiBold"/><TextBlock Text="点击添加" Style="{StaticResource Minor}" HorizontalAlignment="Right"/></DockPanel>
-      <UniformGrid Columns="3" Margin="0,0,0,5">
+      <UniformGrid Columns="2" Margin="0,0,0,5">
        <Button x:Name="ActionGroup" Content="动作" Tag="0" Click="GroupClick"/>
        <Button x:Name="ConditionGroup" Content="条件" Tag="1" Click="GroupClick"/>
        <Button x:Name="VariableGroup" Content="变量" Tag="2" Click="GroupClick"/>
+       <Button x:Name="CustomGroup" Content="自定义" Tag="3" Click="GroupClick"/>
       </UniformGrid>
+      <StackPanel x:Name="CustomActions">
+       <UniformGrid Columns="2">
+        <Button Content="导入节点" Click="ImportNode" ToolTip="从 .mfn 文件加载可编辑的节点"/>
+        <Button Content="保存节点" Click="SaveNode" ToolTip="选中函数或调用卡片，保存为 .mfn 文件"/>
+       </UniformGrid>
+       <Button Content="封装当前行为" Click="ExtractNode" Margin="0,4" ToolTip="保留触发事件，把后续所有步骤提取成自定义节点"/>
+      </StackPanel>
       <StackPanel x:Name="Library"/>
      </StackPanel>
     </ScrollViewer>
@@ -53,7 +61,7 @@
    <Border DockPanel.Dock="Bottom" Background="#20252D" Padding="13,10">
     <TextBlock x:Name="Tip" Style="{StaticResource Minor}" TextWrapping="Wrap"/>
    </Border>
-   <Grid x:Name="Stage" ClipToBounds="True" SizeChanged="StageChanged" MouseWheel="Wheel" MouseMove="Move" MouseLeftButtonDown="Pan" MouseLeftButtonUp="FinishDrag" MouseRightButtonDown="Abort">
+   <Grid x:Name="Stage" AllowDrop="True" Drop="DropCustom" DragOver="DragCustom" ClipToBounds="True" SizeChanged="StageChanged" MouseWheel="Wheel" MouseMove="Move" MouseLeftButtonDown="Pan" MouseLeftButtonUp="FinishDrag" MouseRightButtonDown="Abort">
     <Grid.Background>
      <DrawingBrush Viewport="0,0,20,20" ViewportUnits="Absolute" Viewbox="0,0,20,20" ViewboxUnits="Absolute" TileMode="Tile">
       <DrawingBrush.Drawing><DrawingGroup>

@@ -9,6 +9,8 @@ artifacts/
 Projects/
 *.mfs
 !examples/*.mfs
+*.mfn
+!examples/*.mfn
 *.log
 *.tmp
 .local/

@@ -181,7 +181,7 @@
   </Grid>
   </DockPanel>
   <DockPanel Grid.Row="2" Background="#242831" Margin="0,2,0,0">
-   <TextBlock DockPanel.Dock="Right" Text="ModForgeStudio   /   v0.3.0" Margin="10,0" Style="{StaticResource Minor}"/>
+   <TextBlock DockPanel.Dock="Right" Text="ModForgeStudio   /   v0.4.0" Margin="10,0" Style="{StaticResource Minor}"/>
    <Ellipse Width="7" Height="7" Fill="#65D5A3" Margin="13,0,7,0"/>
    <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis"/>
   </DockPanel>

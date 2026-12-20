@@ -144,8 +144,19 @@ internal static class Verification
         var flows = (ListBox)board.FindName("Flows");
         flows.SelectedIndex = 1;
         Require(((TextBlock)board.FindName("NodeTitle")).Text == "函数入口");
+        rootPanel.UpdateLayout();
+        var detail = new RenderTargetBitmap(1260, 760, 96, 96, PixelFormats.Pbgra32);
+        detail.Render(rootPanel);
+        File.WriteAllBytes(Path.Combine(root, "custom-node.png"), Textures.Encode(detail));
         flows.SelectedIndex = 0;
         Require(((TextBlock)board.FindName("NodeTitle")).Text == "按键按下");
+        var palette = (StackPanel)board.FindName("Library");
+        var custom = palette.Children.OfType<Button>().Single();
+        custom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var inserted = bag.Behaviors[0].Nodes.Last();
+        Require(inserted.Kind == NodeKind.Call && inserted.Target == 1);
+        bag.Behaviors[0].Remove(inserted);
+        board.Bind(bag);
         var varDialog = new VariableDialog(null, bag);
         Require(((TextBox)varDialog.FindName("VariableName")).Text == "sorts");
         foreach (var loader in Enum.GetValues<Loader>())
@@ -159,13 +170,31 @@ internal static class Verification
             catch (InvalidDataException) { }
         }
         var fn = bag.Behaviors[1];
+        var package = Path.Combine(root, "OrganizeBag.mfn");
+        NodePackage.Save(bag, fn, package);
+        var copy = ModProject.Organizer();
+        var extracted = NodePackage.Extract(copy, copy.Behaviors[0]);
+        Require(copy.Behaviors[0].Nodes.Count == 2 && copy.Behaviors[0].Entry.Key == 82);
+        var nested = Path.Combine(root, "nested.mfn");
+        NodePackage.Save(copy, extracted, nested);
+        var imported = NodePackage.Import(copy, nested);
+        Require(copy.Variables[1].Name == "sorts_2" && imported.Nodes[3].Variable == "sorts_2" &&
+            imported.Nodes[4].Text.Contains("{sorts_2}") && copy.Function(imported.Nodes[2].Target) == copy.Behaviors[4]);
+        Require(copy.Behaviors[4].Nodes[2].Kind == NodeKind.BagMerge);
+        copy.ValidateSymbols(true);
+        Reject(() => NodePackage.Import(copy, Path.Combine(root, "PocketOrder.mfs")));
+        Require(copy.Behaviors.Count == 5 && copy.Variables.Count == 2);
+        fn.Entry.Next = 3;
+        Reject(() => bag.ValidateSymbols(true));
+        fn.Entry.Next = 2;
         fn.Enabled = false;
         Reject(() => bag.ValidateSymbols(true));
         fn.Enabled = true;
         fn.Nodes[1].Kind = NodeKind.Call;
         fn.Nodes[1].Target = 1;
         Reject(() => bag.ValidateSymbols(true));
-        fn.Nodes[1].Kind = NodeKind.SortBag;
+        fn.Nodes.RemoveRange(1, fn.Nodes.Count - 1);
+        fn.Nodes.Add(new() { Id = 2, Kind = NodeKind.SortBag });
         bag.Variables[0].Flag = true;
         Reject(() => bag.ValidateSymbols(true));
         bag.Variables[0].Flag = false;
