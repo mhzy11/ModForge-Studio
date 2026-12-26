@@ -7,11 +7,14 @@ public enum NodeKind
 {
     BlockBroken, Joined, Sneaking, Survival, Ore, Logs, Chain, Message, Experience,
     KeyPressed, Function, Call, SortBag, CanSort, HandEmpty, HasSpace, HealthBelow, Set, Add, Compare, Flip,
-    BagRead, BagMerge, BagOrder, BagWrite, Each, Stackable, MergeOne, StackCount, Return, Number, Positive, NonEmpty
+    BagRead, BagMerge, BagOrder, BagWrite, Each, Stackable, MergeOne, StackCount, Return, Number, Positive, NonEmpty,
+    SlotIndex, NewList, Append, Size, GetAt, RandomInt, TagTest, Enchants, Level, SlotItem, Swap, Resource, IdEquals, PlayerTick, AsLiving, MainHand, OffHand, ItemOf, ItemId, Effect, ApplyEffect, EntityId, LastTarget
 }
 
 public sealed class FlowNode
 {
+    public int? Second { get; set; }
+    public bool Hotbar { get; set; }
     public int? Data { get; set; }
     public int Id { get; set; }
     public NodeKind Kind { get; set; }
@@ -35,6 +38,7 @@ public sealed class FlowNode
     public static string Label(NodeKind kind) => kind switch
     {
         NodeKind.BlockBroken => "方块破坏后",
+        NodeKind.PlayerTick => "玩家刻",
         NodeKind.Joined => "玩家加入",
         NodeKind.Sneaking => "正在潜行",
         NodeKind.Survival => "生存模式",
@@ -67,14 +71,15 @@ public sealed class FlowNode
         NodeKind.Add => "增减变量",
         NodeKind.Compare => "比较变量",
         NodeKind.Flip => "切换开关",
-        _ => throw new InvalidDataException("未知节点。")
+        _ => JavaNodes.Specs[kind].Label
     };
-    [JsonIgnore] public bool Event => Kind is NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function;
-    [JsonIgnore] public bool Condition => Kind is NodeKind.Each or NodeKind.Stackable or NodeKind.NonEmpty or NodeKind.Positive or NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
+    [JsonIgnore] public bool Event => Kind is NodeKind.PlayerTick or NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function;
+    [JsonIgnore] public bool Condition => Kind is NodeKind.IdEquals or NodeKind.TagTest or NodeKind.Swap or NodeKind.Each or NodeKind.Stackable or NodeKind.NonEmpty or NodeKind.Positive or NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
     [JsonIgnore] public string Title => Label(Kind);
     [JsonIgnore]
     public string Summary => Kind switch
     {
+        NodeKind.PlayerTick => $"每 {Amount} 刻",
         NodeKind.Each => "逐项 / 完成",
         NodeKind.Stackable => "检查堆叠规则",
         NodeKind.NonEmpty => "跳过空槽",
@@ -93,10 +98,10 @@ public sealed class FlowNode
         NodeKind.KeyPressed => $"键盘   [ {(char)Key} ]",
         NodeKind.Function => "共享调用者的变量",
         NodeKind.Call => "选择目标函数",
-        NodeKind.BagRead => "复制第 9–35 号槽",
+        NodeKind.BagRead => Hotbar ? "复制第 0–35 号槽" : "复制第 9–35 号槽",
         NodeKind.BagMerge => "匹配物品与组件",
         NodeKind.BagOrder => ByCount ? "数量降序" : "物品 ID 升序",
-        NodeKind.BagWrite => "检查并同步 27 格",
+        NodeKind.BagWrite => "检查并同步原范围",
         NodeKind.SortBag => (ByCount ? "数量优先" : "物品 ID") + (Merge ? " · 合并堆叠" : " · 保留堆叠"),
         NodeKind.CanSort => "空光标 · 无外部容器",
         NodeKind.HandEmpty => "主手物品栏",
@@ -106,7 +111,7 @@ public sealed class FlowNode
         NodeKind.Add => $"{Variable} += {Value}",
         NodeKind.Flip => $"! {Variable}",
         NodeKind.Compare => $"{Variable} {Operators[Comparison]} {Value}",
-        _ => "服务端事件"
+        _ => JavaNodes.Specs.TryGetValue(Kind, out var spec) ? (spec.DefaultId == null ? spec.Java : Text) : "服务端事件"
     };
 }
 
@@ -191,6 +196,7 @@ public sealed class Behavior
         Nodes.Remove(node);
         foreach (var n in Nodes)
         {
+            if (n.Second == node.Id) n.Second = null;
             if (n.Data == node.Id) n.Data = null;
             if (n.Next == node.Id) n.Next = null;
             if (n.Otherwise == node.Id) n.Otherwise = null;

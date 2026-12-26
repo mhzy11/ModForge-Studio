@@ -131,6 +131,33 @@ internal static class Verification
         var v1 = JsonSerializer.Deserialize<ModProject>("""{"Format":1,"Name":"Old","Id":"old_mod"}""")!;
         v1.Validate();
         Require(v1.Behaviors.Count == 0);
+        foreach (var demo in new[] { ModProject.SharpShift(), ModProject.HeldDemo() })
+        {
+            string saved = Path.Combine(root, demo.Id + ".mfs");
+            demo.Save(saved);
+            var restored = ModProject.Read(saved);
+            window.SetProject(restored, null); rootPanel.UpdateLayout();
+            var preview = new RenderTargetBitmap(1260, 760, 96, 96, PixelFormats.Pbgra32);
+            preview.Render(rootPanel);
+            File.WriteAllBytes(Path.Combine(root, demo.Id + ".png"), Textures.Encode(preview));
+            foreach (var loader in Enum.GetValues<Loader>()) { restored.Loader = loader; Exporter.Write(restored, root); }
+        }
+        var lookup = ApiBrowser.Query("ItemStack getEnchantments", default);
+        Require(lookup.Rows.Any(r => r[3] == "getEnchantments"));
+        Require(ApiBrowser.Query("", default, 1).Rows.Count == 1500);
+        var picker = new RegistryPicker(ModProject.HeldDemo(), "held_demo:ember_blade");
+        Require(picker.Value == "held_demo:ember_blade");
+        picker.Close();
+        var api = new ApiBrowser();
+        var panel = (DockPanel)api.Content;
+        var table = panel.Children.OfType<DataGrid>().Single();
+        table.ItemsSource = ApiBrowser.Query("LivingEntity getMainHandItem", default).Rows;
+        table.SelectedIndex = 0;
+        panel.Measure(size); panel.Arrange(new Rect(size)); panel.UpdateLayout();
+        var apiImage = new RenderTargetBitmap(1260, 760, 96, 96, PixelFormats.Pbgra32);
+        apiImage.Render(panel);
+        File.WriteAllBytes(Path.Combine(root, "api.png"), Textures.Encode(apiImage));
+        api.Close();
         var bag = ModProject.Organizer();
         bag.Save(Path.Combine(root, "PocketOrder.mfs"));
         bag = ModProject.Read(Path.Combine(root, "PocketOrder.mfs"));
@@ -169,6 +196,9 @@ internal static class Verification
             try { action(); throw new InvalidOperationException("Invalid graph accepted"); }
             catch (InvalidDataException) { }
         }
+        var broken = ModProject.SharpShift();
+        broken.Behaviors[0].Nodes[17].Second = 3;
+        Reject(() => broken.ValidateSymbols(true));
         var fn = bag.Behaviors[1];
         var package = Path.Combine(root, "OrganizeBag.mfn");
         NodePackage.Save(bag, fn, package);

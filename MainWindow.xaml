@@ -28,7 +28,8 @@
    <Border DockPanel.Dock="Top" Background="{StaticResource Header}" Padding="10,4" Margin="0,0,0,3">
     <DockPanel>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-      <Button Click="Examples" Content="载入示例" ToolTip="载入连锁采集或武器示例"/>
+      <Button Click="BrowseApi" Content="Java API"/>
+      <Button Click="Examples" Content="载入示例" ToolTip="载入锋利武器移位、背包整理、连锁采集或物品示例"/>
       <Button Click="ToggleConsole" Content="构建日志"/>
       <Button Click="ShowOutput" IsEnabled="{Binding IsEnabled,ElementName=Reveal}" Content="输出目录"/>
      </StackPanel>
@@ -181,7 +182,7 @@
   </Grid>
   </DockPanel>
   <DockPanel Grid.Row="2" Background="#242831" Margin="0,2,0,0">
-   <TextBlock DockPanel.Dock="Right" Text="ModForgeStudio   /   v0.5.0" Margin="10,0" Style="{StaticResource Minor}"/>
+   <TextBlock DockPanel.Dock="Right" Text="ModForgeStudio   /   v0.6.0" Margin="10,0" Style="{StaticResource Minor}"/>
    <Ellipse Width="7" Height="7" Fill="#65D5A3" Margin="13,0,7,0"/>
    <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis"/>
   </DockPanel>

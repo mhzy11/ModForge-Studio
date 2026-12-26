@@ -89,12 +89,13 @@ internal static class InputCompiler
                 for(int i=9;i<36;i++) if(p.getInventory().getItem(i).isEmpty())return true;
                 return false;
             }
-            private static boolean readBag(ServerPlayer p,Context ctx) {
+            private static boolean readBag(ServerPlayer p,Context ctx,boolean hotbar) {
                 if(!canSort(p))return false;
                 var inv=p.getInventory();
-                ctx.original=new ArrayList<>(27);
-                ctx.work=new ArrayList<>(27);
-                for(int i=9;i<36;i++){
+                ctx.first=hotbar?0:9;
+                ctx.original=new ArrayList<>(36-ctx.first);
+                ctx.work=new ArrayList<>(36-ctx.first);
+                for(int i=ctx.first;i<36;i++){
                     ItemStack item=inv.getItem(i).copy();
                     ctx.original.add(item);
                     ctx.work.add(item.copy());
@@ -147,12 +148,12 @@ internal static class InputCompiler
             private static boolean writeBag(ServerPlayer p,Context ctx) {
                 if(ctx.work==null || !canSort(p))return false;
                 var inv=p.getInventory();
-                for(int i=0;i<27;i++)if(!ItemStack.matches(inv.getItem(9+i),ctx.original.get(i)))return false;
+                for(int i=0;i<ctx.original.size();i++)if(!ItemStack.matches(inv.getItem(ctx.first+i),ctx.original.get(i)))return false;
                 var result=ctx.work;
                 ctx.occupied=(int)result.stream().filter(s->!s.isEmpty()).count();
                 ctx.work=null;
                 ctx.original=null;
-                for(int i=0;i<27;i++)inv.setItem(9+i,i<result.size()?result.get(i):ItemStack.EMPTY);
+                for(int i=0;i<36-ctx.first;i++)inv.setItem(ctx.first+i,i<result.size()?result.get(i):ItemStack.EMPTY);
                 inv.setChanged();
                 p.inventoryMenu.broadcastChanges();
                 return true;

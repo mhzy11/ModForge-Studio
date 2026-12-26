@@ -26,7 +26,7 @@ public sealed class ModItem
 
 public sealed partial class ModProject
 {
-    public int Format { get; set; } = 5;
+    public int Format { get; set; } = 6;
     public List<Behavior> Behaviors { get; set; } = [];
     public static ModProject Mining() => new() { Name = "Vein Harvest", Id = "vein_harvest", Items = [], Behaviors = [Behavior.Vein()] };
     public string Name { get; set; } = "Ember Forge";
@@ -44,7 +44,7 @@ public sealed partial class ModProject
     public static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 64 && !name.Any(char.IsControl);
     public void Validate()
     {
-        if (Format is not (1 or 2 or 3 or 4 or 5) || !Enum.IsDefined(Loader)) throw new InvalidDataException("无法识别项目版本或加载器。");
+        if (Format is not (1 or 2 or 3 or 4 or 5 or 6) || !Enum.IsDefined(Loader)) throw new InvalidDataException("无法识别项目版本或加载器。");
         if (!ValidName(Name) || !ValidId(Id) || Id is "minecraft" or "fabric" or "fabricloader" or "neoforge" or "forge" or "java")
             throw new InvalidDataException("请检查项目名称和模组 ID。ID 需用小写字母开头，仅含小写字母、数字和下划线，长度为 2–48，不能使用保留名。");
         if (Items == null || Behaviors == null || Items.Count > 512 || Behaviors.Count > 32 || Items.Count + Behaviors.Count == 0)
@@ -69,7 +69,7 @@ public sealed partial class ModProject
         if (new FileInfo(file).Length > 32_000_000) throw new InvalidDataException("项目文件过大。");
         var p = JsonSerializer.Deserialize<ModProject>(File.ReadAllBytes(file)) ?? throw new InvalidDataException("空项目");
         p.Validate();
-        p.Format = 5;
+        p.Format = 6;
         return p;
     }
     public void Save(string file)

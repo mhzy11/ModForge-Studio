@@ -50,12 +50,16 @@ public partial class MainWindow : Window
         ProjectLabel.Text = project.Name;
         ModLabel.Text = project.Name + "   /   " + project.Id;
     }
+    void BrowseApi(object sender,RoutedEventArgs e)=>new ApiBrowser{Owner=this}.Show();
+    void UpdateReferences(string from,string to){
+        foreach(var n in project.Behaviors.SelectMany(b=>b.Nodes).Where(n=>n.Kind==NodeKind.Resource&&n.Text==from))n.Text=to;
+    }
     void Examples(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (var sample in new[] { ModProject.Organizer(), ModProject.Mining(), new ModProject() })
+        foreach (var sample in new[] { ModProject.SharpShift(),ModProject.HeldDemo(), ModProject.Organizer(), ModProject.Mining(), new ModProject() })
         {
-            var item = new MenuItem { Header = sample.Id == "pocket_order" ? "一键整理背包  ·  按键与函数" : sample.Items.Count == 0 ? "连锁采集  ·  纯行为" : "烈焰之剑  ·  物品与模型" };
+            var item = new MenuItem { Header = sample.Id=="held_demo"?"手持物品  ·  实体与效果":sample.Id=="sharp_shift" ? "锋利武器移位  ·  Java 节点" : sample.Id == "pocket_order" ? "一键整理背包  ·  按键与函数" : sample.Items.Count == 0 ? "连锁采集  ·  纯行为" : "烈焰之剑  ·  物品与模型" };
             item.Click += (_, _) => { if (Idle() && Leave()) { SetProject(sample, null); Report("已载入示例  ·  " + project.Name); } };
             menu.Items.Add(item);
         }
@@ -165,6 +169,7 @@ public partial class MainWindow : Window
             invalid = false;
             Error.Text = "";
             current.Name = EditName.Text;
+            UpdateReferences(project.Id+":"+current.Id,project.Id+":"+EditId.Text);
             current.Id = EditId.Text;
             current.Damage = damage;
             current.Durability = hp;
@@ -256,6 +261,7 @@ public partial class MainWindow : Window
         var dlg = new ProjectDialog(this, project);
         if (dlg.ShowDialog() != true) return;
         project.Name = dlg.Result.Name;
+        foreach(var it in project.Items)UpdateReferences(project.Id+":"+it.Id,dlg.Result.Id+":"+it.Id);
         project.Id = dlg.Result.Id;
         project.Loader = dlg.Result.Loader;
         dirty = true;
@@ -281,6 +287,7 @@ public partial class MainWindow : Window
     {
         if (project.Items.Count == 1 && project.Behaviors.Count == 0) { Warn("请至少保留一个资源或行为。"); return; }
         if (MessageBox.Show(this, $"删除「{current.Name}」？", Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if(project.Behaviors.SelectMany(b=>b.Nodes).Any(n=>n.Kind==NodeKind.Resource&&n.Text==project.Id+":"+current.Id)){Warn("此物品的资源 ID 正被蓝图引用，请先更改引用。");return;}
         project.Items.Remove(current);
         dirty = true;
         ShowItem(project.Items.FirstOrDefault());

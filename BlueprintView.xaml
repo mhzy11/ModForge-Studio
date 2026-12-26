@@ -28,6 +28,8 @@
        <Button x:Name="ConditionGroup" Content="条件" Tag="1" Click="GroupClick"/>
        <Button x:Name="VariableGroup" Content="变量" Tag="2" Click="GroupClick"/>
        <Button x:Name="CustomGroup" Content="自定义" Tag="3" Click="GroupClick"/>
+       <Button x:Name="ObjectGroup" Content="实体与物品" Tag="4" Click="GroupClick"/>
+       <Button x:Name="ListGroup" Content="集合与槽位" Tag="5" Click="GroupClick"/>
       </UniformGrid>
       <StackPanel x:Name="CustomActions">
        <UniformGrid Columns="2">

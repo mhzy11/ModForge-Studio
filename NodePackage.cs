@@ -66,14 +66,14 @@ internal sealed class NodePackage
         var nodes = functions.SelectMany(b => b.Nodes).ToList();
         var variables = project.Variables.Where(v => nodes.Any(n =>
             n.UsesVariable && n.Variable == v.Name || n.Kind == NodeKind.Message && n.Text.Contains("{" + v.Name + "}"))).ToList();
-        var package = new NodePackage { Version = 2, Functions = functions, Variables = variables };
+        var package = new NodePackage { Version = 3, Functions = functions, Variables = variables };
         package.Validate();
         return package;
     }
 
     void Validate()
     {
-        if (Version is not (1 or 2) || Functions == null || Functions.Count is < 1 or > 32 || Variables == null)
+        if (Version is not (1 or 2 or 3) || Functions == null || Functions.Count is < 1 or > 32 || Variables == null)
             throw new InvalidDataException("节点文件版本或内容无效。");
         var temporary = new ModProject { Behaviors = Functions, Variables = Variables, Items = [] };
         temporary.Validate();

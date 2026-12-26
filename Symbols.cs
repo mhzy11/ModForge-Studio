@@ -92,7 +92,7 @@ public sealed partial class ModProject
             var key = (b, id.Value, ready);
             if (visits.TryGetValue(key, out var states)) return states;
             var node = b.Nodes.Single(n => n.Id == id.Value);
-            if (!ready && node.Kind is NodeKind.Each or NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite)
+            if (!ready && node.Kind is NodeKind.SlotItem or NodeKind.Swap or NodeKind.Each or NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite)
                 throw new InvalidDataException($"「{b.Name}」节点 {node.Id} 需要先读取主背包。");
             HashSet<bool> outputs;
             if (node.Kind == NodeKind.Call)

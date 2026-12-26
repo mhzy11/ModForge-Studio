@@ -17,10 +17,12 @@ internal static class BehaviorCompiler
         var initial = string.Join(", ", variables.Select(v => v.Initial));
         methods.AppendLine($$"""
                 private static final Map<ServerPlayer,int[]> saved=new WeakHashMap<>();
+                private static final class IntList extends ArrayList<Integer> {}
                 private static final class Context {
                     int count;
                     boolean stopped;
-                    int budget=65536, occupied;
+                    int budget=65536, occupied, first;
+
                     List<ItemStack> original, work;
                     final int[] local={ {{initial}} };
                     final int[] player;
@@ -37,17 +39,17 @@ internal static class BehaviorCompiler
             foreach (var b in keys) methods.AppendLine(Method(b, "runKey" + b.Entry.Key, variables));
         }
         foreach (var b in active.Where(x => x.IsFunction)) methods.AppendLine(Method(b, "fn" + b.Entry.Target, variables));
-        foreach (var kind in new[] { NodeKind.BlockBroken, NodeKind.Joined })
+        foreach (var kind in new[] { NodeKind.BlockBroken, NodeKind.Joined, NodeKind.PlayerTick })
         {
             var flows = active.Where(b => b.Entry.Kind == kind).ToArray();
             if (flows.Length == 0) continue;
-            var hook = kind == NodeKind.BlockBroken ? "BreakHook" : "JoinHook";
+            var hook = kind == NodeKind.BlockBroken ? "BreakHook" : kind == NodeKind.PlayerTick ? "TickHook" : "JoinHook";
             mixins.Add(hook);
             put(root + "hooks/" + hook + ".java", $"package {pkg}.hooks;\nimport {pkg}.Flows;\n" +
-                (kind == NodeKind.BlockBroken ? BreakHook : JoinHook));
+                (kind == NodeKind.BlockBroken ? BreakHook : kind == NodeKind.PlayerTick ? TickHook : JoinHook));
             methods.AppendLine($"    public static void {kind}(ServerPlayer p, BlockPos pos, BlockState state) {{");
             methods.AppendLine("        if (busy.get()) return;\n        busy.set(true);\n        try {");
-            for (int i = 0; i < flows.Length; i++) methods.AppendLine($"            run{kind}{i}(p, pos, state, new Context(p));");
+            for (int i = 0; i < flows.Length; i++) methods.AppendLine($"            {(kind == NodeKind.PlayerTick ? $"if(p.tickCount%{flows[i].Entry.Amount}==0) " : "")}run{kind}{i}(p, pos, state, new Context(p));");
             methods.AppendLine("        } finally { busy.remove(); }\n    }");
             for (int i = 0; i < flows.Length; i++) methods.AppendLine(Method(flows[i], $"run{kind}{i}", variables));
         }
@@ -86,20 +88,44 @@ internal static class BehaviorCompiler
             string Branch(string value) => $"step = {value} ? {yes} : {no};";
             string Action(string value) => $"{{ {value}; step = {yes}; }}";
             var input = node.Data is int id ? Data(id) : "null";
+            var second = node.Second is int other ? Data(other) : "null";
+            var entity = $"((net.minecraft.world.entity.LivingEntity){input})";
             var output = Data(node.Id);
             var number = node.Data == null ? node.Value.ToString() : "(Integer)" + input;
             string op = node.Kind switch
             {
-                NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function => $"step = {yes};",
+                NodeKind.PlayerTick or NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function => $"step = {yes};",
                 NodeKind.Set => Action($"{slot} = {number}"),
                 NodeKind.Add => Action($"{slot} += {number}"),
                 NodeKind.Flip => Action($"{slot} = 1 - {slot}"),
                 NodeKind.Compare => Branch($"{slot} {FlowNode.Operators[node.Comparison]} {node.Value}"),
                 NodeKind.CanSort => Branch("canSort(p)"),
-                NodeKind.BagRead => Action($"ctx.stopped = !readBag({(node.Data == null ? "p" : "(ServerPlayer)" + input)},ctx); {output}=ctx.work"),
+                NodeKind.BagRead => Action($"ctx.stopped = !readBag({(node.Data == null ? "p" : "(ServerPlayer)" + input)},ctx,{(node.Hotbar ? "true" : "false")}); {output}=ctx.work"),
                 NodeKind.Each => $"{{ if(resume==0){{items=ctx.work;cursor=0;resume={node.Id};done={no};}} if(items==null || items!={input} || items!=ctx.work)ctx.stopped=true; else if(cursor<items.size()){{ {output}=items.get(cursor++); step={yes}; }}else{{resume=0;step=done;}} }}",
                 NodeKind.NonEmpty => Branch($"!((ItemStack){input}).isEmpty()"),
                 NodeKind.Stackable => Branch($"((ItemStack){input}).isStackable()"),
+                NodeKind.Resource => Action($"{output}=ResourceLocation.parse(\"{node.Text}\")"),
+                NodeKind.IdEquals => Branch($"{input}.equals({second})"),
+                NodeKind.AsLiving => Action($"{output}={input}"),
+                NodeKind.MainHand => Action($"{output}={entity}.getMainHandItem()"),
+                NodeKind.OffHand => Action($"{output}={entity}.getOffhandItem()"),
+                NodeKind.LastTarget => Action($"{output}={entity}.getLastHurtMob(); if({output}==null)ctx.stopped=true"),
+                NodeKind.EntityId => Action($"{output}=BuiltInRegistries.ENTITY_TYPE.getKey({entity}.getType())"),
+                NodeKind.ItemOf => Action($"{output}=((ItemStack){input}).getItem()"),
+                NodeKind.ItemId => Action($"{output}=BuiltInRegistries.ITEM.getKey((net.minecraft.world.item.Item){input})"),
+                NodeKind.Effect => Action($"var type=p.registryAccess().registryOrThrow(Registries.MOB_EFFECT).getHolder((ResourceLocation){input}); int ticks=(Integer){second}; if(type.isEmpty()||ticks<1||ticks>72000)ctx.stopped=true;else {output}=new net.minecraft.world.effect.MobEffectInstance(type.get(),ticks)"),
+                NodeKind.ApplyEffect => Action($"{entity}.addEffect(new net.minecraft.world.effect.MobEffectInstance((net.minecraft.world.effect.MobEffectInstance){second}))"),
+                NodeKind.SlotIndex => Action($"{output}=ctx.first+cursor-1"),
+                NodeKind.NewList => Action($"{output}=new IntList()"),
+                NodeKind.Append => Action($"((IntList){input}).add((Integer){second})"),
+                NodeKind.Size => Action($"{output}=((IntList){input}).size()"),
+                NodeKind.GetAt => Action($"var list=((IntList){input}); int i=(Integer){second}; if(i<0||i>=list.size())ctx.stopped=true;else {output}=list.get(i)"),
+                NodeKind.RandomInt => Action($"int limit=(Integer){input}; if(limit<=0)ctx.stopped=true;else {output}=p.getRandom().nextInt(limit)"),
+                NodeKind.TagTest => Branch($"((ItemStack){input}).is(TagKey.create(Registries.ITEM,(ResourceLocation){second}))"),
+                NodeKind.Enchants => Action($"{output}=((ItemStack){input}).getEnchantments()"),
+                NodeKind.Level => Action($"{output}=((net.minecraft.world.item.enchantment.ItemEnchantments){input}).entrySet().stream().filter(e->e.getKey().is((ResourceLocation){second})).mapToInt(e->e.getIntValue()).findFirst().orElse(0)"),
+                NodeKind.SlotItem => Action($"int i=(Integer){input}-ctx.first; if(ctx.work==null||i<0||i>=ctx.work.size())ctx.stopped=true;else {output}=ctx.work.get(i)"),
+                NodeKind.Swap => $"{{ int i=(Integer){input}-ctx.first,j=(Integer){second}-ctx.first; if(ctx.work!=null&&i>=0&&j>=0&&i!=j&&i<ctx.work.size()&&j<ctx.work.size()){{ Collections.swap(ctx.work,i,j);step={yes}; }}else step={no}; }}",
                 NodeKind.StackCount => Action($"{output}=((ItemStack){input}).getCount()"),
                 NodeKind.MergeOne => Action($"{output}=mergeOne(p,ctx,(ItemStack){input})"),
                 NodeKind.Number => Action($"{output}={node.Value}"),
@@ -108,7 +134,7 @@ internal static class BehaviorCompiler
                 NodeKind.BagMerge => Action("ctx.stopped = !mergeBag(p,ctx)"),
                 NodeKind.BagOrder => Action($"ctx.stopped = !orderBag(ctx,{(node.ByCount ? "true" : "false")})"),
                 NodeKind.BagWrite => Action($"ctx.stopped = !writeBag(p,ctx); {output}=ctx.occupied"),
-                NodeKind.SortBag => Action($"ctx.stopped = !(readBag(p,ctx) && {(node.Merge ? "mergeBag(p,ctx) && " : "")}orderBag(ctx,{(node.ByCount ? "true" : "false")}) && writeBag(p,ctx))"),
+                NodeKind.SortBag => Action($"ctx.stopped = !(readBag(p,ctx,false) && {(node.Merge ? "mergeBag(p,ctx) && " : "")}orderBag(ctx,{(node.ByCount ? "true" : "false")}) && writeBag(p,ctx))"),
                 NodeKind.HasSpace => Branch("hasSpace(p)"),
                 NodeKind.HandEmpty => Branch("p.getMainHandItem().isEmpty()"),
                 NodeKind.HealthBelow => Branch($"p.getHealth() < {node.Amount}"),
@@ -159,6 +185,20 @@ internal static class BehaviorCompiler
         }
         """;
 
+    const string TickHook = """
+        import net.minecraft.server.level.ServerPlayer;
+        import org.spongepowered.asm.mixin.Mixin;
+        import org.spongepowered.asm.mixin.injection.*;
+        import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+        @Mixin(ServerPlayer.class)
+        abstract class TickHook {
+            @Inject(method="tick",at=@At("TAIL"))
+            private void mfs$tick(CallbackInfo ci){
+                ServerPlayer p=(ServerPlayer)(Object)this;
+                if(p.isAlive()&&!p.isSpectator())Flows.PlayerTick(p,null,null);
+            }
+        }
+        """;
     const string JoinHook = """
         import net.minecraft.network.Connection;
         import net.minecraft.server.level.ServerPlayer;

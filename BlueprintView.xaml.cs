@@ -99,6 +99,7 @@ public partial class BlueprintView : UserControl
         }
         Option("事件  ·  按键按下", () => Blank(NodeKind.KeyPressed));
         Option("事件  ·  方块破坏后", () => Blank(NodeKind.BlockBroken));
+        Option("事件  ·  玩家刻", () => Blank(NodeKind.PlayerTick));
         Option("事件  ·  玩家加入", () => Blank(NodeKind.Joined));
         menu.Items.Add(new Separator());
         Option("模板  ·  连锁采集", Behavior.Vein);
@@ -204,7 +205,7 @@ public partial class BlueprintView : UserControl
             NodeKind.KeyPressed => "在游戏中或打开玩家背包时按一次触发。聊天、容器、可见的配方书和组合键不会触发。",
             NodeKind.Function => "设置输入和输出类型。入口方块提供参数，有输出时需在每条结束路径放置返回结果。",
             NodeKind.Call => "运行选中的函数，再沿连线继续。不能递归调用。",
-            NodeKind.BagRead => "复制主背包 27 格到本次事件的工作区。读取会替换上一次的副本。",
+            NodeKind.BagRead => "复制指定范围到本次事件的工作区。读取会替换上一次的副本。",
             NodeKind.BagMerge => "只合并物品和组件相同的可堆叠物品，空格移到末尾。需要先读取。",
             NodeKind.BagOrder => "排列工作区的物品，空格移到末尾。可单独使用，无需先合并。",
             NodeKind.BagWrite => "将工作区写回并同步，随后清空工作区。原背包发生变化或状态不安全时终止本次执行。",
@@ -217,11 +218,12 @@ public partial class BlueprintView : UserControl
             NodeKind.Add => "在整数变量上累加指定值。负数表示减法。",
             NodeKind.Compare => "比较变量与给定数值，结果决定走是或否分支。",
             NodeKind.Flip => "反转开关变量的当前值。",
-            _ => "为触发事件的玩家增加经验值。"
+            NodeKind.PlayerTick => "在服务端每隔指定游戏刻执行一次，跳过死亡和旁观玩家。",
+            _ => JavaNodes.Specs.TryGetValue(n.Kind, out var spec) ? spec.Java + "\n" + spec.Help : "为触发事件的玩家增加经验值。"
         };
         ShowParameters(n);
-        Numeric.Visibility = VisibleIf(n.Kind is NodeKind.Chain or NodeKind.Experience or NodeKind.HealthBelow);
-        ValueLabel.Text = n.Kind == NodeKind.Chain ? "额外采集上限" : n.Kind == NodeKind.HealthBelow ? "生命值阈值" : "经验值";
+        Numeric.Visibility = VisibleIf(n.Kind is NodeKind.PlayerTick or NodeKind.Chain or NodeKind.Experience or NodeKind.HealthBelow);
+        ValueLabel.Text = n.Kind == NodeKind.PlayerTick ? "间隔（刻）" : n.Kind == NodeKind.Chain ? "额外采集上限" : n.Kind == NodeKind.HealthBelow ? "生命值阈值" : "经验值";
         Amount.Value = n.Amount; Number.Text = n.Amount.ToString();
         Adjacency.Visibility = VisibleIf(n.Kind == NodeKind.Chain);
         Adjacency.Content = n.Diagonal ? "26 邻域  ·  含斜角   ⇄" : "6 邻域  ·  仅共面   ⇄";
@@ -253,6 +255,7 @@ public partial class BlueprintView : UserControl
         int id = 1;
         while (flow.Nodes.Any(n => n.Id == id)) id++;
         var node = new FlowNode { Kind = kind, Id = id, X = Math.Min(prev.X + 236, 3950), Y = prev.Y };
+        if (JavaNodes.Specs.GetValueOrDefault(kind)?.DefaultId is string initial) node.Text = initial;
         if (node.UsesVariable)
         {
             var variable = Compatible(node).FirstOrDefault();
@@ -369,28 +372,29 @@ public partial class BlueprintView : UserControl
     void Wheel(object sender, MouseWheelEventArgs e) => Zoom(e.Delta > 0 ? 1.1 : 1 / 1.1, e.GetPosition(Stage));
 
     static int PortY(FlowNode n, bool no) => n.Condition ? (no ? 94 : 64) : 78;
-    static Brush PinColor(Pin type) => ColorOf(type switch { Pin.Int => "#94DF8B", Pin.Stack => "#FBCD68", Pin.Bag => "#66D7FC", _ => "#F399CF" });
+    static Brush PinColor(Pin type) => ColorOf(type switch { Pin.Living => "#FA8984", Pin.Item => "#ECAF78", Pin.Resource => "#8BAFFF", Pin.Enchantments => "#B290FF", Pin.IntList => "#4CDDC3", Pin.Effect => "#E678FF", Pin.Int => "#94DF8B", Pin.Stack => "#FBCD68", Pin.Bag => "#66D7FC", _ => "#F399CF" });
     void DrawWires()
     {
         Wires.Children.Clear();
         if (flow == null) return;
         foreach (var dst in flow.Nodes)
-        {
-            if (flow.Nodes.FirstOrDefault(x => x.Id == dst.Data) is not FlowNode src) continue;
-            var startPoint = new Point(src.X + WidthCard, src.Y + 19);
-            var endPoint = new Point(dst.X, dst.Y + 19);
-            var curve = new PathFigure { StartPoint = startPoint };
-            if (endPoint.X > startPoint.X)
-                curve.Segments.Add(new BezierSegment(new(startPoint.X + 42, startPoint.Y), new(endPoint.X - 42, endPoint.Y), endPoint, true));
-            else
+            foreach (bool second in new[] { false, true })
             {
-                double y = dst.Y - 22;
-                curve.Segments.Add(new BezierSegment(new(startPoint.X + 32, startPoint.Y), new(startPoint.X + 32, y), new(startPoint.X, y), true));
-                curve.Segments.Add(new LineSegment(new(endPoint.X, y), true));
-                curve.Segments.Add(new BezierSegment(new(endPoint.X - 32, y), new(endPoint.X - 32, endPoint.Y), endPoint, true));
+                if (flow.Nodes.FirstOrDefault(x => x.Id == (second ? dst.Second : dst.Data)) is not FlowNode src) continue;
+                var startPoint = new Point(src.X + WidthCard, src.Y + 19);
+                var endPoint = new Point(dst.X, dst.Y + (second ? 44 : 19));
+                var curve = new PathFigure { StartPoint = startPoint };
+                if (endPoint.X > startPoint.X)
+                    curve.Segments.Add(new BezierSegment(new(startPoint.X + 42, startPoint.Y), new(endPoint.X - 42, endPoint.Y), endPoint, true));
+                else
+                {
+                    double y = dst.Y - 22;
+                    curve.Segments.Add(new BezierSegment(new(startPoint.X + 32, startPoint.Y), new(startPoint.X + 32, y), new(startPoint.X, y), true));
+                    curve.Segments.Add(new LineSegment(new(endPoint.X, y), true));
+                    curve.Segments.Add(new BezierSegment(new(endPoint.X - 32, y), new(endPoint.X - 32, endPoint.Y), endPoint, true));
+                }
+                Wires.Children.Add(new System.Windows.Shapes.Path { Data = new PathGeometry([curve]), Stroke = PinColor(project.Out(flow, src)), StrokeThickness = 2, StrokeDashArray = new DoubleCollection { 4, 2 } });
             }
-            Wires.Children.Add(new System.Windows.Shapes.Path { Data = new PathGeometry([curve]), Stroke = PinColor(project.Out(flow, src)), StrokeThickness = 2, StrokeDashArray = new DoubleCollection { 4, 2 } });
-        }
         foreach (var n in flow.Nodes)
             foreach (bool no in new[] { false, true })
             {
@@ -489,7 +493,7 @@ public partial class BlueprintView : UserControl
                 port.MouseRightButtonDown += (_, e) => { e.Handled = true; Disconnect(node, no); };
             }
             if (node.Kind != NodeKind.Return) Port(false); if (node.Condition) Port(true);
-            void Socket(bool input, Pin type)
+            void Socket(bool input, Pin type, bool second = false)
             {
                 if (type == Pin.None) return;
                 var color = PinColor(type);
@@ -500,21 +504,21 @@ public partial class BlueprintView : UserControl
                     CornerRadius = new CornerRadius(3),
                     BorderThickness = new Thickness(2),
                     BorderBrush = color,
-                    Background = (input ? node.Data != null : pin == node || flow.Nodes.Any(d => d.Data == node.Id)) ? color : ColorOf("#141920"),
-                    ToolTip = ModProject.TypeLabel(type) + (input ? "输入 · 右键断开" : "输出 · 点击后选择输入")
+                    Background = (input ? (second ? node.Second : node.Data) != null : pin == node || flow.Nodes.Any(d => d.Data == node.Id || d.Second == node.Id)) ? color : ColorOf("#141920"),
+                    ToolTip = (input ? (second ? "B · " : "A · ") : "") + ModProject.TypeLabel(type) + (input ? "输入 · 右键断开" : "输出 · 点击后选择输入")
                 };
-                Put(box, input ? -10 : WidthCard - 10, 9);
+                Put(box, input ? -10 : WidthCard - 10, second ? 34 : 9);
                 box.MouseLeftButtonDown += (_, e) =>
                 {
                     e.Handled = true;
                     if (Problem != "") return;
                     if (!input) { EndLink(); pin = node; SelectNode(node); Tip.Text = "选择匹配的" + ModProject.TypeLabel(type) + "输入方块"; return; }
                     if (pin == null || pin == node || project.Out(flow, pin) != type) { Tip.Text = "请先点击其他节点的同类型输出方块"; return; }
-                    node.Data = pin.Id; EndLink(); SelectNode(node); Edited();
+                    if (second) node.Second = pin.Id; else node.Data = pin.Id; EndLink(); SelectNode(node); Edited();
                 };
-                box.MouseRightButtonDown += (_, e) => { e.Handled = true; if (Problem != "") return; EndLink(); if (input) { node.Data = null; Edited(); } SelectNode(node); };
+                box.MouseRightButtonDown += (_, e) => { e.Handled = true; if (Problem != "") return; EndLink(); if (input) { if (second) node.Second = null; else node.Data = null; Edited(); } SelectNode(node); };
             }
-            Socket(true, project.In(flow, node)); Socket(false, project.Out(flow, node));
+            Socket(true, project.In(flow, node)); Socket(true, JavaNodes.Specs.GetValueOrDefault(node.Kind)?.B ?? Pin.None, true); Socket(false, project.Out(flow, node));
         }
     }
 }

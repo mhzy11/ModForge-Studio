@@ -9,14 +9,16 @@ public partial class BlueprintView
     static readonly NodeKind[][] LibraryGroups = [
         [NodeKind.Each,NodeKind.NonEmpty,NodeKind.Stackable,NodeKind.MergeOne,NodeKind.StackCount,NodeKind.Positive,NodeKind.Number,NodeKind.Return,NodeKind.BagRead,NodeKind.BagMerge,NodeKind.BagOrder,NodeKind.BagWrite,NodeKind.Call,NodeKind.Message,NodeKind.Experience,NodeKind.Chain],
         [NodeKind.CanSort,NodeKind.HasSpace,NodeKind.HandEmpty,NodeKind.HealthBelow,NodeKind.Sneaking,NodeKind.Survival,NodeKind.Ore,NodeKind.Logs],
-        [NodeKind.Set,NodeKind.Add,NodeKind.Flip,NodeKind.Compare]
+        [NodeKind.Set,NodeKind.Add,NodeKind.Flip,NodeKind.Compare],
+        [NodeKind.Resource,NodeKind.IdEquals,NodeKind.AsLiving,NodeKind.MainHand,NodeKind.OffHand,NodeKind.ItemOf,NodeKind.ItemId,NodeKind.EntityId,NodeKind.LastTarget,NodeKind.TagTest,NodeKind.Enchants,NodeKind.Level,NodeKind.Effect,NodeKind.ApplyEffect],
+        [NodeKind.NewList,NodeKind.Append,NodeKind.GetAt,NodeKind.Size,NodeKind.RandomInt,NodeKind.SlotIndex,NodeKind.SlotItem,NodeKind.Swap]
     ];
     void GroupClick(object sender, RoutedEventArgs e) => ShowLibrary(int.Parse((string)((Button)sender).Tag));
     void ShowLibrary(int index)
     {
         group = index;
         VariablesButton.Content = $"变量管理    ·    {project.Variables.Count}";
-        var buttons = new[] { ActionGroup, ConditionGroup, VariableGroup, CustomGroup };
+        var buttons = new[] { ActionGroup, ConditionGroup, VariableGroup, CustomGroup, ObjectGroup, ListGroup };
         for (int i = 0; i < buttons.Length; i++)
             buttons[i].Foreground = i == group ? ColorOf("#FFAA70") : ColorOf("#B4BDCB");
         Library.Children.Clear();
@@ -29,6 +31,7 @@ public partial class BlueprintView
             {
                 Content = FlowNode.Label(kind),
                 Tag = kind,
+                ToolTip = JavaNodes.Specs.GetValueOrDefault(kind)?.Java,
                 Style = (Style)FindResource("NodeButton"),
                 IsEnabled = flow != null && (!needsBlock || flow.Entry.Kind == NodeKind.BlockBroken)
             };
@@ -98,6 +101,19 @@ public partial class BlueprintView
                 x => "#" + x.Id + "  " + x.Title, x => n.Data = x.Id);
             if (n.Data != null) Option("断开数据", () => n.Data = null);
         }
+        if (JavaNodes.Specs.GetValueOrDefault(n.Kind)?.B is Pin extra && extra != Pin.None)
+        {
+            Menu("B · " + ModProject.TypeLabel(extra) + " ← " + (n.Second == null ? "选择来源" : "#" + n.Second),
+                flow.Nodes.Where(x => x != n && project.Out(flow, x) == extra), x => "#" + x.Id + "  " + x.Title, x => n.Second = x.Id);
+            if (n.Second != null) Option("断开 B", () => n.Second = null);
+        }
+        if (n.Kind == NodeKind.Resource)
+            ButtonFor("选择资源 ID…").Click += (_, _) =>
+            {
+                var chooser = new RegistryPicker(project, n.Text) { Owner = Window.GetWindow(this) };
+                if (chooser.ShowDialog() == true) Apply(() => n.Text = chooser.Value);
+            };
+        if (n.Kind == NodeKind.BagRead) Option(n.Hotbar ? "含快捷栏 · 0–35" : "主背包 · 9–35", () => n.Hotbar = !n.Hotbar);
         if (n.Kind == NodeKind.KeyPressed)
         {
             Menu("绑定按键    " + (char)n.Key, Enumerable.Range(65, 26), k => ((char)k).ToString(), k => n.Key = k);

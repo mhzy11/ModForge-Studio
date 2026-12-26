@@ -1,11 +1,17 @@
 namespace ModForgeStudio;
 
-public enum Pin { None, Player, Bag, Stack, Int }
+public enum Pin { None, Player, Bag, Stack, Int, IntList, Enchantments, Resource, Living, Item, Effect }
 
 public sealed partial class ModProject
 {
     public static string TypeLabel(Pin pin) => pin switch
     {
+        Pin.Living => "活体实体",
+        Pin.Resource => "资源 ID",
+        Pin.Item => "物品",
+        Pin.Effect => "效果实例",
+        Pin.IntList => "整数列表",
+        Pin.Enchantments => "附魔集合",
         Pin.Player => "玩家",
         Pin.Bag => "背包",
         Pin.Stack => "物品堆",
@@ -15,6 +21,7 @@ public sealed partial class ModProject
 
     public Pin In(Behavior b, FlowNode n) => n.Kind switch
     {
+        _ when JavaNodes.Specs.TryGetValue(n.Kind, out var api) => api.A,
         NodeKind.Call => Function(n.Target)?.Input ?? Pin.None,
         NodeKind.Return => b.Output,
         NodeKind.BagRead => Pin.Player,
@@ -26,6 +33,7 @@ public sealed partial class ModProject
 
     public Pin Out(Behavior b, FlowNode n) => n.Kind switch
     {
+        _ when JavaNodes.Specs.TryGetValue(n.Kind, out var api) => api.Result,
         NodeKind.Function => b.Input,
         NodeKind.Call => Function(n.Target)?.Output ?? Pin.None,
         NodeKind.BagRead => Pin.Bag,
@@ -57,6 +65,15 @@ public sealed partial class ModProject
                 available.IntersectWith(known);
             }
             seen[n.Id] = new(available);
+            var spec = JavaNodes.Specs.GetValueOrDefault(n.Kind);
+            if (spec?.DefaultId != null && !JavaNodes.Resource(n.Text)) throw Error(n, "请填写合法的命名空间和资源 ID。");
+            if (spec?.B is Pin second && second != Pin.None)
+            {
+                if (n.Second is not int other || !available.Contains(other) || Out(b, nodes[other]) != second)
+                    throw Error(n, "第二输入需要已执行的" + TypeLabel(second) + "。");
+            }
+            else if (n.Second != null) throw Error(n, "此节点没有第二个输入。");
+            if (n.Kind == NodeKind.SlotIndex && loop == 0) throw Error(n, "当前槽号只能用于遍历体内。");
             Pin type = In(b, n);
             if (n.Data is int source)
             {
