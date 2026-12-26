@@ -86,6 +86,7 @@ class InventoryHarness {
         s[23]=s[22].copy();
         var before=inv.totals();
         ok(Flows.key(p,82)==1 && inv.sync==1 && p.message.contains("1"));
+        ok(p.message.contains("6") && !p.message.contains("{value}"));
         ok(before.equals(inv.totals()) && s[9].id.equals("apple") && s[10].count==64 && s[11].count==8);
         ok(s[12].component.equals("named")&&s[13].count==1&&s[14].count==1);
         ok(Flows.key(p,82)==0 && inv.sync==1);

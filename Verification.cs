@@ -180,10 +180,19 @@ internal static class Verification
         var imported = NodePackage.Import(copy, nested);
         Require(copy.Variables[1].Name == "sorts_2" && imported.Nodes[3].Variable == "sorts_2" &&
             imported.Nodes[4].Text.Contains("{sorts_2}") && copy.Function(imported.Nodes[2].Target) == copy.Behaviors[4]);
-        Require(copy.Behaviors[4].Nodes[2].Kind == NodeKind.BagMerge);
+        Require(copy.Behaviors[4].Nodes[2].Kind == NodeKind.Each);
         copy.ValidateSymbols(true);
         Reject(() => NodePackage.Import(copy, Path.Combine(root, "PocketOrder.mfs")));
         Require(copy.Behaviors.Count == 5 && copy.Variables.Count == 2);
+        fn.Nodes[4].Data = 2;
+        Reject(() => bag.ValidateSymbols(true));
+        fn.Nodes[4].Data = 3;
+        fn.Nodes[8].Data = 3;
+        Reject(() => bag.ValidateSymbols(true));
+        fn.Nodes[8].Data = 8;
+        fn.Nodes[7].Next = null;
+        Reject(() => bag.ValidateSymbols(true));
+        fn.Nodes[7].Next = 9;
         fn.Entry.Next = 3;
         Reject(() => bag.ValidateSymbols(true));
         fn.Entry.Next = 2;
@@ -193,6 +202,8 @@ internal static class Verification
         fn.Nodes[1].Kind = NodeKind.Call;
         fn.Nodes[1].Target = 1;
         Reject(() => bag.ValidateSymbols(true));
+        fn.Input = fn.Output = Pin.None;
+        foreach (var n in bag.Behaviors[0].Nodes) n.Data = null;
         fn.Nodes.RemoveRange(1, fn.Nodes.Count - 1);
         fn.Nodes.Add(new() { Id = 2, Kind = NodeKind.SortBag });
         bag.Variables[0].Flag = true;

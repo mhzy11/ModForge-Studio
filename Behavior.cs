@@ -7,11 +7,12 @@ public enum NodeKind
 {
     BlockBroken, Joined, Sneaking, Survival, Ore, Logs, Chain, Message, Experience,
     KeyPressed, Function, Call, SortBag, CanSort, HandEmpty, HasSpace, HealthBelow, Set, Add, Compare, Flip,
-    BagRead, BagMerge, BagOrder, BagWrite
+    BagRead, BagMerge, BagOrder, BagWrite, Each, Stackable, MergeOne, StackCount, Return, Number, Positive, NonEmpty
 }
 
 public sealed class FlowNode
 {
+    public int? Data { get; set; }
     public int Id { get; set; }
     public NodeKind Kind { get; set; }
     public int X { get; set; }
@@ -51,6 +52,14 @@ public sealed class FlowNode
         NodeKind.BagOrder => "排列物品",
         NodeKind.BagWrite => "写回主背包",
         NodeKind.CanSort => "可整理背包",
+        NodeKind.Each => "遍历背包",
+        NodeKind.Stackable => "可堆叠",
+        NodeKind.NonEmpty => "非空物品",
+        NodeKind.MergeOne => "补齐前方堆叠",
+        NodeKind.StackCount => "读取物品数量",
+        NodeKind.Number => "整数常量",
+        NodeKind.Positive => "大于零",
+        NodeKind.Return => "返回结果",
         NodeKind.HandEmpty => "主手为空",
         NodeKind.HasSpace => "背包有空位",
         NodeKind.HealthBelow => "生命值低于",
@@ -61,11 +70,19 @@ public sealed class FlowNode
         _ => throw new InvalidDataException("未知节点。")
     };
     [JsonIgnore] public bool Event => Kind is NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function;
-    [JsonIgnore] public bool Condition => Kind is NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
+    [JsonIgnore] public bool Condition => Kind is NodeKind.Each or NodeKind.Stackable or NodeKind.NonEmpty or NodeKind.Positive or NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
     [JsonIgnore] public string Title => Label(Kind);
     [JsonIgnore]
     public string Summary => Kind switch
     {
+        NodeKind.Each => "逐项 / 完成",
+        NodeKind.Stackable => "检查堆叠规则",
+        NodeKind.NonEmpty => "跳过空槽",
+        NodeKind.StackCount => "物品堆 → 整数",
+        NodeKind.Return => "传回调用节点",
+        NodeKind.Positive => "整数 > 0",
+        NodeKind.MergeOne => "同物品与组件",
+        NodeKind.Number => Value.ToString(),
         NodeKind.Chain => $"{(Diagonal ? 26 : 6)} 邻域 · 上限 {Amount}",
         NodeKind.Experience => $"+ {Amount} 经验值",
         NodeKind.Message => Text,
@@ -95,6 +112,8 @@ public sealed class FlowNode
 
 public sealed class Behavior
 {
+    public Pin Input { get; set; }
+    public Pin Output { get; set; }
     public string Name { get; set; } = "连锁采集";
     public bool Enabled { get; set; } = true;
     public List<FlowNode> Nodes { get; set; } = [];
@@ -122,7 +141,7 @@ public sealed class Behavior
 
     public void Check(bool building = false)
     {
-        if (!ModProject.ValidName(Name) || Nodes == null || Nodes.Count is < 1 or > 64 ||
+        if (!Enum.IsDefined(Input) || !Enum.IsDefined(Output) || !ModProject.ValidName(Name) || Nodes == null || Nodes.Count is < 1 or > 64 ||
             Nodes.Any(n => n == null || !Enum.IsDefined(n.Kind) || n.Id is < 1 or > 100000 || n.X is < 0 or > 4000 || n.Y is < 0 or > 2600) ||
             Nodes.Select(n => n.Id).Distinct().Count() != Nodes.Count || Nodes.Count(n => n.Event) != 1)
             throw new InvalidDataException("行为需有名称、一个事件入口和最多 64 个不同节点。");
@@ -172,6 +191,7 @@ public sealed class Behavior
         Nodes.Remove(node);
         foreach (var n in Nodes)
         {
+            if (n.Data == node.Id) n.Data = null;
             if (n.Next == node.Id) n.Next = null;
             if (n.Otherwise == node.Id) n.Otherwise = null;
         }

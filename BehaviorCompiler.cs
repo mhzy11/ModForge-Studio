@@ -20,6 +20,7 @@ internal static class BehaviorCompiler
                 private static final class Context {
                     int count;
                     boolean stopped;
+                    int budget=65536, occupied;
                     List<ItemStack> original, work;
                     final int[] local={ {{initial}} };
                     final int[] player;
@@ -27,7 +28,7 @@ internal static class BehaviorCompiler
                 }
             """);
         if (active.Any(b => b.Entry.Kind == NodeKind.BlockBroken)) methods.AppendLine(MiningRuntime);
-        if (active.SelectMany(b => b.Nodes).Any(n => n.Kind is NodeKind.BagRead or NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite or NodeKind.SortBag or NodeKind.CanSort or NodeKind.HasSpace))
+        if (active.SelectMany(b => b.Nodes).Any(n => n.Kind is NodeKind.MergeOne or NodeKind.BagRead or NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite or NodeKind.SortBag or NodeKind.CanSort or NodeKind.HasSpace))
             methods.AppendLine(InputCompiler.BagRuntime);
         if (keys.Length > 0)
         {
@@ -70,44 +71,60 @@ internal static class BehaviorCompiler
     static string Method(Behavior b, string name, List<FlowVariable> variables)
     {
         var code = new StringBuilder();
-        code.AppendLine($"    private static void {name}(ServerPlayer p, BlockPos pos, BlockState state, Context ctx) {{");
-        code.AppendLine($"        int step = {b.Entry.Id};");
-        code.AppendLine("        while (step != 0 && !ctx.stopped) {\n            switch (step) {");
+        code.AppendLine($"    private static {(b.IsFunction ? "Object" : "void")} {name}(ServerPlayer p, BlockPos pos, BlockState state, Context ctx{(b.IsFunction ? ", Object argument" : "")}) {{");
+        string Data(int id) => "data[" + b.Nodes.FindIndex(n => n.Id == id) + "]";
+        string exit = b.IsFunction ? "return null;" : "return;";
+        code.AppendLine($"        Object[] data=new Object[{b.Nodes.Count}];");
+        code.AppendLine($"        int step = {b.Entry.Id}, resume=0, done=0, cursor=0;");
+        code.AppendLine("        List<ItemStack> items=null;");
+        code.AppendLine($"        {Data(b.Entry.Id)}={(b.IsFunction ? "argument" : "p")};");
+        code.AppendLine("        while (!ctx.stopped) {\n            if(--ctx.budget<0){ctx.stopped=true;break;}\n            if(step==0){if(resume==0)break;step=resume;}\n            switch (step) {");
         foreach (var node in b.Nodes)
         {
             int yes = node.Next ?? 0, no = node.Otherwise ?? 0;
             string slot = node.UsesVariable ? Access(variables.Single(v => v.Name == node.Variable), variables) : "";
             string Branch(string value) => $"step = {value} ? {yes} : {no};";
             string Action(string value) => $"{{ {value}; step = {yes}; }}";
+            var input = node.Data is int id ? Data(id) : "null";
+            var output = Data(node.Id);
+            var number = node.Data == null ? node.Value.ToString() : "(Integer)" + input;
             string op = node.Kind switch
             {
                 NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function => $"step = {yes};",
-                NodeKind.Set => Action($"{slot} = {node.Value}"),
-                NodeKind.Add => Action($"{slot} += {node.Value}"),
+                NodeKind.Set => Action($"{slot} = {number}"),
+                NodeKind.Add => Action($"{slot} += {number}"),
                 NodeKind.Flip => Action($"{slot} = 1 - {slot}"),
                 NodeKind.Compare => Branch($"{slot} {FlowNode.Operators[node.Comparison]} {node.Value}"),
                 NodeKind.CanSort => Branch("canSort(p)"),
-                NodeKind.BagRead => Action("ctx.stopped = !readBag(p,ctx)"),
+                NodeKind.BagRead => Action($"ctx.stopped = !readBag({(node.Data == null ? "p" : "(ServerPlayer)" + input)},ctx); {output}=ctx.work"),
+                NodeKind.Each => $"{{ if(resume==0){{items=ctx.work;cursor=0;resume={node.Id};done={no};}} if(items==null || items!={input} || items!=ctx.work)ctx.stopped=true; else if(cursor<items.size()){{ {output}=items.get(cursor++); step={yes}; }}else{{resume=0;step=done;}} }}",
+                NodeKind.NonEmpty => Branch($"!((ItemStack){input}).isEmpty()"),
+                NodeKind.Stackable => Branch($"((ItemStack){input}).isStackable()"),
+                NodeKind.StackCount => Action($"{output}=((ItemStack){input}).getCount()"),
+                NodeKind.MergeOne => Action($"{output}=mergeOne(p,ctx,(ItemStack){input})"),
+                NodeKind.Number => Action($"{output}={node.Value}"),
+                NodeKind.Positive => Branch($"(Integer){input}>0"),
+                NodeKind.Return => $"{{ return {input}; }}",
                 NodeKind.BagMerge => Action("ctx.stopped = !mergeBag(p,ctx)"),
                 NodeKind.BagOrder => Action($"ctx.stopped = !orderBag(ctx,{(node.ByCount ? "true" : "false")})"),
-                NodeKind.BagWrite => Action("ctx.stopped = !writeBag(p,ctx)"),
+                NodeKind.BagWrite => Action($"ctx.stopped = !writeBag(p,ctx); {output}=ctx.occupied"),
                 NodeKind.SortBag => Action($"ctx.stopped = !(readBag(p,ctx) && {(node.Merge ? "mergeBag(p,ctx) && " : "")}orderBag(ctx,{(node.ByCount ? "true" : "false")}) && writeBag(p,ctx))"),
                 NodeKind.HasSpace => Branch("hasSpace(p)"),
                 NodeKind.HandEmpty => Branch("p.getMainHandItem().isEmpty()"),
                 NodeKind.HealthBelow => Branch($"p.getHealth() < {node.Amount}"),
-                NodeKind.Call => Action($"fn{node.Target}(p,pos,state,ctx)"),
+                NodeKind.Call => Action($"{output}=fn{node.Target}(p,pos,state,ctx,{input})"),
                 NodeKind.Sneaking => Branch("p.isShiftKeyDown()"),
                 NodeKind.Survival => Branch("p.gameMode.getGameModeForPlayer() == GameType.SURVIVAL"),
                 NodeKind.Logs => Branch("state.is(BlockTags.LOGS)"),
                 NodeKind.Ore => Branch("ore(state)"),
                 NodeKind.Chain => Action($"ctx.count += mine(p, pos, state, {node.Amount}, {(node.Diagonal ? "true" : "false")})"),
-                NodeKind.Message => Action("message(p, ctx, \"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(node.Text)) + "\")"),
+                NodeKind.Message => Action("message(p, ctx, " + input + ", \"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(node.Text)) + "\")"),
                 NodeKind.Experience => Action($"p.giveExperiencePoints({node.Amount})"),
                 _ => throw new InvalidDataException("不支持的蓝图节点。")
             };
             code.AppendLine($"                case {node.Id} -> {op}");
         }
-        code.AppendLine("                default -> { return; }\n            }\n        }\n    }");
+        code.AppendLine("                default -> { " + exit + " }\n            }\n        }\n        " + exit + "\n    }");
         return code.ToString();
     }
 
@@ -180,10 +197,11 @@ internal static class BehaviorCompiler
 
         public final class Flows {
             private static final ThreadLocal<Boolean> busy = ThreadLocal.withInitial(() -> false);
-            private static void message(ServerPlayer p, Context ctx, String encoded) {
+            private static void message(ServerPlayer p, Context ctx, Object value, String encoded) {
                 int count=ctx.count;
                 String text = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
                 // variables
+                if(value!=null)text=text.replace("{value}",value.toString());
                 p.displayClientMessage(Component.literal(text.replace("{count}", Integer.toString(count))
                         .replace("{player}",p.getGameProfile().getName())), true);
             }

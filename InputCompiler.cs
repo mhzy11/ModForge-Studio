@@ -101,6 +101,20 @@ internal static class InputCompiler
                 }
                 return true;
             }
+            private static int mergeOne(ServerPlayer p, Context ctx, ItemStack in) {
+                if(in.isEmpty() || !in.isStackable())return 0;
+                if(ctx.work==null || ctx.work.stream().noneMatch(s->s==in)){ctx.stopped=true;return 0;}
+                int before=in.getCount();
+                for(ItemStack out:ctx.work){
+                    if(out==in || in.isEmpty())break;
+                    if(out.isEmpty() || !out.isStackable() || !ItemStack.isSameItemSameComponents(out,in))continue;
+                    int room=Math.min(p.getInventory().getMaxStackSize(),out.getMaxStackSize())-out.getCount();
+                    int moved=Math.min(in.getCount(),Math.max(0,room));
+                    out.grow(moved);
+                    in.shrink(moved);
+                }
+                return before-in.getCount();
+            }
             private static boolean mergeBag(ServerPlayer p,Context ctx) {
                 if(ctx.work==null)return false;
                 var inv=p.getInventory();
@@ -135,6 +149,7 @@ internal static class InputCompiler
                 var inv=p.getInventory();
                 for(int i=0;i<27;i++)if(!ItemStack.matches(inv.getItem(9+i),ctx.original.get(i)))return false;
                 var result=ctx.work;
+                ctx.occupied=(int)result.stream().filter(s->!s.isEmpty()).count();
                 ctx.work=null;
                 ctx.original=null;
                 for(int i=0;i<27;i++)inv.setItem(9+i,i<result.size()?result.get(i):ItemStack.EMPTY);

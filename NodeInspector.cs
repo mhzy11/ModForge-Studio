@@ -7,7 +7,7 @@ public partial class BlueprintView
 {
     int group = 3;
     static readonly NodeKind[][] LibraryGroups = [
-        [NodeKind.BagRead,NodeKind.BagMerge,NodeKind.BagOrder,NodeKind.BagWrite,NodeKind.Call,NodeKind.Message,NodeKind.Experience,NodeKind.Chain],
+        [NodeKind.Each,NodeKind.NonEmpty,NodeKind.Stackable,NodeKind.MergeOne,NodeKind.StackCount,NodeKind.Positive,NodeKind.Number,NodeKind.Return,NodeKind.BagRead,NodeKind.BagMerge,NodeKind.BagOrder,NodeKind.BagWrite,NodeKind.Call,NodeKind.Message,NodeKind.Experience,NodeKind.Chain],
         [NodeKind.CanSort,NodeKind.HasSpace,NodeKind.HandEmpty,NodeKind.HealthBelow,NodeKind.Sneaking,NodeKind.Survival,NodeKind.Ore,NodeKind.Logs],
         [NodeKind.Set,NodeKind.Add,NodeKind.Flip,NodeKind.Compare]
     ];
@@ -83,6 +83,21 @@ public partial class BlueprintView
                 menu.IsOpen = true;
             };
         }
+        if (flow == null) return;
+        if (n.Kind == NodeKind.Function)
+        {
+            var types = Enum.GetValues<Pin>();
+            Menu("输入   " + ModProject.TypeLabel(flow.Input), types, ModProject.TypeLabel, x => flow.Input = x);
+            Menu("输出   " + ModProject.TypeLabel(flow.Output), types, ModProject.TypeLabel, x => flow.Output = x);
+        }
+        var type = project.In(flow, n);
+        if (type != Pin.None || n.Data != null)
+        {
+            Menu(ModProject.TypeLabel(type) + " ← " + (n.Data == null ? "选择来源" : "#" + n.Data),
+                flow.Nodes.Where(x => x != n && type != Pin.None && project.Out(flow, x) == type),
+                x => "#" + x.Id + "  " + x.Title, x => n.Data = x.Id);
+            if (n.Data != null) Option("断开数据", () => n.Data = null);
+        }
         if (n.Kind == NodeKind.KeyPressed)
         {
             Menu("绑定按键    " + (char)n.Key, Enumerable.Range(65, 26), k => ((char)k).ToString(), k => n.Key = k);
@@ -99,12 +114,15 @@ public partial class BlueprintView
             if (n.Kind == NodeKind.SortBag) Option(n.Merge ? "合并堆叠   ·   开" : "合并堆叠   ·   关", () => n.Merge = !n.Merge);
             Option(n.ByCount ? "数量降序   ⇄" : "物品 ID 升序   ⇄", () => n.ByCount = !n.ByCount);
         }
-        if (!n.UsesVariable) return;
-        var v = project.Variables.FirstOrDefault(x => x.Name == n.Variable);
-        Menu(v?.Name ?? "选择变量", Compatible(n), x => x.ToString(), x => { n.Variable = x.Name; if (x.Flag) n.Value = 0; });
-        if (n.Kind == NodeKind.Flip) return;
-        if (n.Kind == NodeKind.Compare) Menu("比较    " + FlowNode.Operators[n.Comparison], Enumerable.Range(0, 6), i => FlowNode.Operators[i], i => n.Comparison = i);
-        if (v?.Flag == true) { Option(n.Value == 1 ? "真   ·   1" : "假   ·   0", () => n.Value = 1 - n.Value); return; }
+        if (n.Kind != NodeKind.Number)
+        {
+            if (!n.UsesVariable) return;
+            var v = project.Variables.FirstOrDefault(x => x.Name == n.Variable);
+            Menu(v?.Name ?? "选择变量", Compatible(n), x => x.ToString(), x => { n.Variable = x.Name; if (x.Flag) n.Value = 0; });
+            if (n.Kind == NodeKind.Flip) return;
+            if (n.Kind == NodeKind.Compare) Menu("比较    " + FlowNode.Operators[n.Comparison], Enumerable.Range(0, 6), i => FlowNode.Operators[i], i => n.Comparison = i);
+            if (v?.Flag == true) { Option(n.Value == 1 ? "真   ·   1" : "假   ·   0", () => n.Value = 1 - n.Value); return; }
+        }
         Parameters.Children.Add(new TextBlock { Text = n.Kind == NodeKind.Add ? "增量（可为负数）" : "整数值", Style = (Style)FindResource("Caption") });
         var box = new TextBox { Text = n.Value.ToString(), MaxLength = 7 };
         box.TextChanged += (_, _) =>

@@ -24,16 +24,20 @@ public sealed partial class ModProject
             new(){ Name="一键整理背包",Nodes=[
                 new(){Id=1,Kind=NodeKind.KeyPressed,X=42,Y=55,Next=2},
                 new(){Id=2,Kind=NodeKind.CanSort,X=282,Y=55,Next=3},
-                new(){Id=3,Kind=NodeKind.Call,Target=1,X=522,Y=55,Next=4},
+                new(){Id=3,Kind=NodeKind.Call,Target=1,Data=1,X=522,Y=55,Next=4},
                 new(){Id=4,Kind=NodeKind.Add,Variable="sorts",Value=1,X=42,Y=264,Next=5},
-                new(){Id=5,Kind=NodeKind.Message,Text="整理完成 · 第 {sorts} 次",X=282,Y=264}
+                new(){Id=5,Kind=NodeKind.Message,Data=3,Text="整理完成 · 第 {sorts} 次 · 占用 {value} 格",X=282,Y=264}
             ]},
-            new(){Name="整理背包",Nodes=[
+            new(){Name="整理背包",Input=Pin.Player,Output=Pin.Int,Nodes=[
                 new(){Id=1,Kind=NodeKind.Function,Target=1,X=42,Y=55,Next=2},
-                new(){Id=2,Kind=NodeKind.BagRead,X=282,Y=55,Next=3},
-                new(){Id=3,Kind=NodeKind.BagMerge,X=522,Y=55,Next=4},
-                new(){Id=4,Kind=NodeKind.BagOrder,X=42,Y=264,Next=5},
-                new(){Id=5,Kind=NodeKind.BagWrite,X=282,Y=264}
+                new(){Id=2,Kind=NodeKind.BagRead,Data=1,X=282,Y=55,Next=3},
+                new(){Id=3,Kind=NodeKind.Each,Data=2,X=522,Y=55,Next=4,Otherwise=7},
+                new(){Id=4,Kind=NodeKind.NonEmpty,Data=3,X=42,Y=255,Next=5},
+                new(){Id=5,Kind=NodeKind.Stackable,Data=3,X=282,Y=255,Next=6},
+                new(){Id=6,Kind=NodeKind.MergeOne,Data=3,X=522,Y=255},
+                new(){Id=7,Kind=NodeKind.BagOrder,X=42,Y=455,Next=8},
+                new(){Id=8,Kind=NodeKind.BagWrite,X=282,Y=455,Next=9},
+                new(){Id=9,Kind=NodeKind.Return,Data=8,X=522,Y=455}
             ]}
         ]
     };
@@ -59,6 +63,7 @@ public sealed partial class ModProject
         {
             if (costs.TryGetValue(b, out var known)) return known;
             if (!visiting.Add(b)) throw new InvalidDataException($"函数「{b.Name}」存在递归调用。");
+            ValidatePins(b);
             int steps = b.Nodes.Count;
             foreach (var n in b.Nodes)
             {
@@ -87,7 +92,7 @@ public sealed partial class ModProject
             var key = (b, id.Value, ready);
             if (visits.TryGetValue(key, out var states)) return states;
             var node = b.Nodes.Single(n => n.Id == id.Value);
-            if (!ready && node.Kind is NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite)
+            if (!ready && node.Kind is NodeKind.Each or NodeKind.BagMerge or NodeKind.BagOrder or NodeKind.BagWrite)
                 throw new InvalidDataException($"「{b.Name}」节点 {node.Id} 需要先读取主背包。");
             HashSet<bool> outputs;
             if (node.Kind == NodeKind.Call)
