@@ -8,11 +8,14 @@ public enum NodeKind
     BlockBroken, Joined, Sneaking, Survival, Ore, Logs, Chain, Message, Experience,
     KeyPressed, Function, Call, SortBag, CanSort, HandEmpty, HasSpace, HealthBelow, Set, Add, Compare, Flip,
     BagRead, BagMerge, BagOrder, BagWrite, Each, Stackable, MergeOne, StackCount, Return, Number, Positive, NonEmpty,
-    SlotIndex, NewList, Append, Size, GetAt, RandomInt, TagTest, Enchants, Level, SlotItem, Swap, Resource, IdEquals, PlayerTick, AsLiving, MainHand, OffHand, ItemOf, ItemId, Effect, ApplyEffect, EntityId, LastTarget
+    SlotIndex, NewList, Append, Size, GetAt, RandomInt, TagTest, Enchants, Level, SlotItem, Swap, Resource, IdEquals, PlayerTick, AsLiving, MainHand, OffHand, ItemOf, ItemId, Effect, ApplyEffect, EntityId, LastTarget, Method
 }
 
 public sealed class FlowNode
 {
+    public string MethodKey { get; set; } = "";
+    public List<ArgumentLink> Arguments { get; set; } = [];
+    [JsonIgnore] internal JavaMethod? Method => Kind == NodeKind.Method ? MethodCatalog.All.Get(MethodKey) : null;
     public int? Second { get; set; }
     public bool Hotbar { get; set; }
     public int? Data { get; set; }
@@ -37,6 +40,7 @@ public sealed class FlowNode
 
     public static string Label(NodeKind kind) => kind switch
     {
+        NodeKind.Method => "Java 方法",
         NodeKind.BlockBroken => "方块破坏后",
         NodeKind.PlayerTick => "玩家刻",
         NodeKind.Joined => "玩家加入",
@@ -74,11 +78,12 @@ public sealed class FlowNode
         _ => JavaNodes.Specs[kind].Label
     };
     [JsonIgnore] public bool Event => Kind is NodeKind.PlayerTick or NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function;
-    [JsonIgnore] public bool Condition => Kind is NodeKind.IdEquals or NodeKind.TagTest or NodeKind.Swap or NodeKind.Each or NodeKind.Stackable or NodeKind.NonEmpty or NodeKind.Positive or NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
-    [JsonIgnore] public string Title => Label(Kind);
+    [JsonIgnore] public bool Condition => Method?.Result == "boolean" || Kind is NodeKind.IdEquals or NodeKind.TagTest or NodeKind.Swap or NodeKind.Each or NodeKind.Stackable or NodeKind.NonEmpty or NodeKind.Positive or NodeKind.Sneaking or NodeKind.Survival or NodeKind.Ore or NodeKind.Logs or NodeKind.CanSort or NodeKind.HandEmpty or NodeKind.HasSpace or NodeKind.HealthBelow or NodeKind.Compare;
+    [JsonIgnore] public string Title => Method?.Name ?? Label(Kind);
     [JsonIgnore]
     public string Summary => Kind switch
     {
+        NodeKind.Method => Method!.Owner.Split('.').Last() + " → " + Method.Result.Split('.').Last(),
         NodeKind.PlayerTick => $"每 {Amount} 刻",
         NodeKind.Each => "逐项 / 完成",
         NodeKind.Stackable => "检查堆叠规则",
@@ -146,13 +151,16 @@ public sealed class Behavior
 
     public void Check(bool building = false)
     {
-        if (!Enum.IsDefined(Input) || !Enum.IsDefined(Output) || !ModProject.ValidName(Name) || Nodes == null || Nodes.Count is < 1 or > 64 ||
+        if (Input == Pin.Java || Output == Pin.Java || !Enum.IsDefined(Input) || !Enum.IsDefined(Output) || !ModProject.ValidName(Name) || Nodes == null || Nodes.Count is < 1 or > 64 ||
             Nodes.Any(n => n == null || !Enum.IsDefined(n.Kind) || n.Id is < 1 or > 100000 || n.X is < 0 or > 4000 || n.Y is < 0 or > 2600) ||
             Nodes.Select(n => n.Id).Distinct().Count() != Nodes.Count || Nodes.Count(n => n.Event) != 1)
             throw new InvalidDataException("行为需有名称、一个事件入口和最多 64 个不同节点。");
         var lookup = Nodes.ToDictionary(n => n.Id);
         foreach (var n in Nodes)
         {
+            if (n.MethodKey == null || n.Arguments == null || n.Arguments.Any(a => a == null || a.Value == null || a.Value.Length > 512) ||
+                n.Arguments.Count != (n.Method?.Inputs.Length ?? 0) || n.Kind != NodeKind.Method && n.MethodKey != "")
+                throw new InvalidDataException("Java 签名或参数数量无效。");
             if (n.Amount is < 1 or > 64 || string.IsNullOrWhiteSpace(n.Text) || n.Text.Length > 120 || n.Text.Any(char.IsControl))
                 throw new InvalidDataException("数值须为 1–64，提示文字须为 1–120 个字符。");
             if (n.Otherwise != null && !n.Condition) throw new InvalidDataException("只有条件节点可以连接否分支。");
@@ -197,6 +205,7 @@ public sealed class Behavior
         foreach (var n in Nodes)
         {
             if (n.Second == node.Id) n.Second = null;
+            foreach (var arg in n.Arguments) if (arg.Source == node.Id) arg.Source = null;
             if (n.Data == node.Id) n.Data = null;
             if (n.Next == node.Id) n.Next = null;
             if (n.Otherwise == node.Id) n.Otherwise = null;

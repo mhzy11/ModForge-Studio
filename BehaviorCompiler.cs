@@ -94,6 +94,7 @@ internal static class BehaviorCompiler
             var number = node.Data == null ? node.Value.ToString() : "(Integer)" + input;
             string op = node.Kind switch
             {
+                NodeKind.Method => node.Method!.Emit(node, Data, output, yes, no),
                 NodeKind.PlayerTick or NodeKind.BlockBroken or NodeKind.Joined or NodeKind.KeyPressed or NodeKind.Function => $"step = {yes};",
                 NodeKind.Set => Action($"{slot} = {number}"),
                 NodeKind.Add => Action($"{slot} += {number}"),

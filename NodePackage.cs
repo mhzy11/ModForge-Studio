@@ -34,7 +34,7 @@ internal sealed class NodePackage
         var label = source.Name.Length <= 59 ? source.Name + " · 步骤" : source.Name;
         fn.Name = Unique(label, project.Behaviors.Select(b => b.Name).ToHashSet(), 64, " ");
         fn.Entry.Kind = NodeKind.Function;
-        if (fn.Nodes.Any(n => n.Data == fn.Entry.Id)) fn.Input = Pin.Player;
+        if (fn.Nodes.Any(n => n.Data == fn.Entry.Id || n.Arguments.Any(a => a.Source == fn.Entry.Id))) fn.Input = Pin.Player;
         fn.Entry.Target = Enumerable.Range(1, 33).First(i => project.Function(i) == null);
         Capture(project, fn);
         var entry = source.Entry;
@@ -66,14 +66,14 @@ internal sealed class NodePackage
         var nodes = functions.SelectMany(b => b.Nodes).ToList();
         var variables = project.Variables.Where(v => nodes.Any(n =>
             n.UsesVariable && n.Variable == v.Name || n.Kind == NodeKind.Message && n.Text.Contains("{" + v.Name + "}"))).ToList();
-        var package = new NodePackage { Version = 3, Functions = functions, Variables = variables };
+        var package = new NodePackage { Version = 4, Functions = functions, Variables = variables };
         package.Validate();
         return package;
     }
 
     void Validate()
     {
-        if (Version is not (1 or 2 or 3) || Functions == null || Functions.Count is < 1 or > 32 || Variables == null)
+        if (Version is not (1 or 2 or 3 or 4) || Functions == null || Functions.Count is < 1 or > 32 || Variables == null)
             throw new InvalidDataException("节点文件版本或内容无效。");
         var temporary = new ModProject { Behaviors = Functions, Variables = Variables, Items = [] };
         temporary.Validate();

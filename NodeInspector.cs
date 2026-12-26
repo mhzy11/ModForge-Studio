@@ -89,9 +89,31 @@ public partial class BlueprintView
         if (flow == null) return;
         if (n.Kind == NodeKind.Function)
         {
-            var types = Enum.GetValues<Pin>();
+            var types = Enum.GetValues<Pin>().Where(x => x != Pin.Java);
             Menu("输入   " + ModProject.TypeLabel(flow.Input), types, ModProject.TypeLabel, x => flow.Input = x);
             Menu("输出   " + ModProject.TypeLabel(flow.Output), types, ModProject.TypeLabel, x => flow.Output = x);
+        }
+        if (n.Method is JavaMethod method)
+        {
+            foreach (var index in Enumerable.Range(0, method.Inputs.Length))
+            {
+                var arg = method.Inputs[index]; var link = n.Arguments[index];
+                Parameters.Children.Add(new TextBlock { Text = arg.Label, ToolTip = arg.Type, Style = (Style)FindResource("Caption") });
+                var choices = flow.Nodes.Where(x => x != n && MethodCatalog.All.Accepts(project, flow, x, arg.Type)).ToList();
+                Menu(link.Source == null ? "选择来源  ·  " + choices.Count : "#" + link.Source, choices, x => "#" + x.Id + "  " + x.Title, x => link.Source = x.Id);
+                if (link.Source != null) Option("断开输入", () => link.Source = null);
+                else if (arg.Default != null)
+                {
+                    if (arg.Type == "boolean") Option(link.Value + "   ⇄", () => link.Value = link.Value == "true" ? "false" : "true");
+                    else
+                    {
+                        var valueBox = new TextBox { Text = link.Value, MaxLength = 512, Margin = new Thickness(0, 4, 0, 0) };
+                        valueBox.TextChanged += (_, _) => { link.Value = valueBox.Text; Edited(); Draw(); };
+                        Parameters.Children.Add(valueBox);
+                    }
+                }
+            }
+            return;
         }
         var type = project.In(flow, n);
         if (type != Pin.None || n.Data != null)

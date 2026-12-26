@@ -33,8 +33,13 @@ internal sealed class ApiBrowser : Window
     int page;
     readonly Button previous = new() { Content = "上一页", IsEnabled = false };
     readonly Button next = new() { Content = "下一页", IsEnabled = false };
-    public ApiBrowser()
+    internal JavaMethod? Chosen { get; private set; }
+    string? ownerFilter;
+    bool onlyMethods;
+    readonly Loader loader;
+    public ApiBrowser(Loader target = Loader.Fabric, bool canInsert = true)
     {
+        loader = target;
         Title = "Java API  ·  Minecraft 1.21.1";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Width = Math.Min(1140, SystemParameters.WorkArea.Width); Height = Math.Min(740, SystemParameters.WorkArea.Height);
@@ -44,13 +49,33 @@ internal sealed class ApiBrowser : Window
         var top = new StackPanel();
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
         top.Children.Add(new TextBlock { Text = "Java 声明表    /    Vanilla · NeoForge · Fabric Loader", FontSize = 18, FontWeight = FontWeights.SemiBold });
-        top.Children.Add(new TextBlock { Text = "空格组合关键词，搜索类、方法、字段、参数、返回值或来源。例如 ItemStack getEnchantments 或 LivingEntity 主手。", Margin = new Thickness(0, 9, 0, 0) });
+        top.Children.Add(new TextBlock { Text = "选中类后点「查看本类方法」，再选中方法生成蓝图节点。空格组合搜索，例如 Inventory getItem。", Margin = new Thickness(0, 9, 0, 0) });
         top.Children.Add(search);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) }; top.Children.Add(bar);
+        var filters = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        top.Children.Add(filters);
+        var generate = new Button { Content = "＋ 生成方法节点", Style = (Style)FindResource("Action"), IsEnabled = false };
+        var focus = new Button { Content = "查看本类方法", IsEnabled = false };
+        var methodsOnly = new Button { Content = "仅可生成", Margin = new Thickness(6, 0, 6, 0) };
+        var scope = new TextBlock { Text = target + "   /   所有声明", TextTrimming = TextTrimming.CharacterEllipsis };
+        foreach (var c in new[] { generate, methodsOnly, focus }) { DockPanel.SetDock(c, Dock.Right); filters.Children.Add(c); }
+        filters.Children.Add(scope);
+        void Scope()
+        {
+            scope.Text = target + "   /   " + (ownerFilter ?? "所有声明");
+            methodsOnly.Content = onlyMethods ? "✓ 仅可生成" : "仅可生成";
+            page = 0; debounce.Stop(); Refresh();
+        }
+        focus.Click += (_, _) =>
+        {
+            if (grid.SelectedItem is not string[] r) return;
+            ownerFilter = r[1]; search.Text = ""; Scope();
+        };
+        methodsOnly.Click += (_, _) => { onlyMethods = !onlyMethods; Scope(); };
         foreach (var term in new[] { "全部", "ItemStack", "LivingEntity", "Enchantment", "Inventory", "BlockState", "ServerPlayer", "Registry" })
         {
             var button = new Button { Content = term };
-            button.Click += (_, _) => search.Text = term == "全部" ? "" : term;
+            button.Click += (_, _) => { ownerFilter = null; search.Text = term == "全部" ? "" : term; Scope(); };
             bar.Children.Add(button);
         }
         var footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -71,7 +96,7 @@ internal sealed class ApiBrowser : Window
         {
             IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap,
-            Height = 88,
+            Height = 110,
             Margin = new Thickness(0, 8, 0, 0),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Text = "选中行查看完整声明。"
@@ -80,18 +105,40 @@ internal sealed class ApiBrowser : Window
         root.Children.Add(detail);
         grid.SelectionChanged += (_, _) =>
         {
+            generate.IsEnabled = false; focus.IsEnabled = grid.SelectedItem != null;
+            Chosen = null;
             if (grid.SelectedItem is not string[] r) { detail.Text = "选中行查看完整声明。"; return; }
             var args = r[2] is "方法" or "构造器" ? $"({r[5]})" : "";
             detail.Text = $"{r[0]}   ·   {r[1]}   ·   {r[2]}\n{r[4]}  {r[3]}{args}  →  {r[6]}\n{r[7]}  {r[8]}  {r[9]}";
         };
         root.Children.Add(grid);
+        grid.SelectionChanged += (_, _) =>
+        {
+            if (grid.SelectedItem is not string[] r) return;
+            if (r[2] != "方法") { detail.Text += "\n选择方法行可生成节点。"; return; }
+            var key = MethodCatalog.Key(r);
+            if (!MethodCatalog.All.Matches(key, r[0]) || !MethodCatalog.All.Supports(key, target))
+            {
+                detail.Text += "\n此声明仅供查阅。需要当前加载器可用的公开服务端方法，暂不含泛型签名、内部类和声明异常的方法。"; return;
+            }
+            Chosen = MethodCatalog.All.Get(key);
+            detail.Text += "\n" + (canInsert ? Chosen.Preview.Replace("\n", "    ") : "请先在蓝图中新建或选中行为，确保节点数未达上限。");
+            generate.IsEnabled = canInsert;
+        };
+        generate.Click += (_, _) => { if (Chosen != null) DialogResult = true; };
+        grid.MouseDoubleClick += (_, e) =>
+        {
+            if (ItemsControl.ContainerFromElement(grid, e.OriginalSource as DependencyObject) is not DataGridRow) return;
+            if (generate.IsEnabled) DialogResult = true;
+            else if (grid.SelectedItem is string[] r && MethodCatalog.IsType(r[2])) focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
         debounce.Tick += (_, _) => { debounce.Stop(); Refresh(); };
         search.TextChanged += (_, _) => { page = 0; previous.IsEnabled = next.IsEnabled = false; debounce.Stop(); current?.Cancel(); debounce.Start(); };
         Loaded += (_, _) => { search.Focus(); Refresh(); };
         Closed += (_, _) => { debounce.Stop(); current?.Cancel(); };
     }
 
-    internal static (List<string[]> Rows, int Total) Query(string query, CancellationToken token, int page = 0)
+    internal static (List<string[]> Rows, int Total) Query(string query, CancellationToken token, int page = 0, string? owner = null, Loader? eligible = null)
     {
         var terms = query.Replace("主手", "MainHand").Replace("副手", "Offhand").Replace("附魔", "Enchant").Replace("背包", "Inventory").Replace("物品", "Item").Replace("实体", "Entity").Replace("玩家", "Player").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         using var raw = typeof(ApiBrowser).Assembly.GetManifestResourceStream("JavaIndex")!;
@@ -103,6 +150,16 @@ internal sealed class ApiBrowser : Window
             bool match = true;
             foreach (var term in terms) if (!line.Contains(term, StringComparison.OrdinalIgnoreCase)) { match = false; break; }
             if (!match) continue;
+            if (owner != null || eligible != null)
+            {
+                var row = line.Split('\t');
+                if (row[2] != "方法" || owner != null && row[1] != owner) continue;
+                if (eligible is Loader target)
+                {
+                    var key = MethodCatalog.Key(row);
+                    if (!MethodCatalog.All.Matches(key, row[0]) || !MethodCatalog.All.Supports(key, target)) continue;
+                }
+            }
             if (++total > page * PageSize && total <= (page + 1) * PageSize) rows.Add(line.Split('\t'));
         }
         return (rows, total);
@@ -114,12 +171,12 @@ internal sealed class ApiBrowser : Window
         status.Text = "正在检索本地声明…";
         try
         {
-            var result = await Task.Run(() => Query(q, token, requested), token);
+            var result = await Task.Run(() => Query(q, token, requested, ownerFilter, onlyMethods ? loader : null), token);
             if (token.IsCancellationRequested) return;
             grid.ItemsSource = result.Rows;
             if (result.Rows.Count != 0) { grid.SelectedIndex = 0; grid.ScrollIntoView(result.Rows[0]); }
             previous.IsEnabled = page > 0; next.IsEnabled = (page + 1) * PageSize < result.Total;
-            status.Text = $"匹配 {result.Total:N0} 条  ·  第 {page + 1} / {Math.Max(1, (result.Total + PageSize - 1) / PageSize)} 页  ·  Ctrl+C 复制行  ·  仅供查阅，节点库收录其中一部分";
+            status.Text = $"匹配 {result.Total:N0} 条  ·  第 {page + 1} / {Math.Max(1, (result.Total + PageSize - 1) / PageSize)} 页  ·  Ctrl+C 复制行  ·  双击可用方法添加节点";
         }
         catch (OperationCanceledException) { }
         catch (IOException e) { status.Text = e.Message; }

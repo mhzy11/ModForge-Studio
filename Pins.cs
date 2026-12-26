@@ -1,11 +1,12 @@
 namespace ModForgeStudio;
 
-public enum Pin { None, Player, Bag, Stack, Int, IntList, Enchantments, Resource, Living, Item, Effect }
+public enum Pin { None, Player, Bag, Stack, Int, IntList, Enchantments, Resource, Living, Item, Effect, Java }
 
 public sealed partial class ModProject
 {
     public static string TypeLabel(Pin pin) => pin switch
     {
+        Pin.Java => "Java",
         Pin.Living => "活体实体",
         Pin.Resource => "资源 ID",
         Pin.Item => "物品",
@@ -34,6 +35,7 @@ public sealed partial class ModProject
     public Pin Out(Behavior b, FlowNode n) => n.Kind switch
     {
         _ when JavaNodes.Specs.TryGetValue(n.Kind, out var api) => api.Result,
+        NodeKind.Method => MethodCatalog.Output(n.Method!.Result),
         NodeKind.Function => b.Input,
         NodeKind.Call => Function(n.Target)?.Output ?? Pin.None,
         NodeKind.BagRead => Pin.Bag,
@@ -42,7 +44,7 @@ public sealed partial class ModProject
         _ => n.Event ? Pin.Player : Pin.None
     };
 
-    void ValidatePins(Behavior b)
+    void ValidatePins(Behavior b, bool library)
     {
         var nodes = b.Nodes.ToDictionary(n => n.Id);
         InvalidDataException Error(FlowNode n, string msg) => new($"「{b.Name}」#{n.Id} {msg}");
@@ -65,6 +67,23 @@ public sealed partial class ModProject
                 available.IntersectWith(known);
             }
             seen[n.Id] = new(available);
+            if (n.Method is JavaMethod method)
+            {
+                if (!library && !MethodCatalog.All.Supports(method.Key, Loader)) throw Error(n, $"{Loader} 缺少 {method.Short}。");
+                for (int i = 0; i < method.Inputs.Length; i++)
+                {
+                    var link = n.Arguments[i]; var arg = method.Inputs[i];
+                    if (link.Source is int src)
+                    {
+                        if (!available.Contains(src) || !MethodCatalog.All.Accepts(this, b, nodes[src], arg.Type))
+                            throw Error(n, arg.Label + " 的来源类型不符或未执行。");
+                    }
+                    else
+                    {
+                        try { arg.Constant(link.Value); } catch (InvalidDataException e) { throw Error(n, e.Message); }
+                    }
+                }
+            }
             var spec = JavaNodes.Specs.GetValueOrDefault(n.Kind);
             if (spec?.DefaultId != null && !JavaNodes.Resource(n.Text)) throw Error(n, "请填写合法的命名空间和资源 ID。");
             if (spec?.B is Pin second && second != Pin.None)

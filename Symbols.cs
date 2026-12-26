@@ -63,7 +63,7 @@ public sealed partial class ModProject
         {
             if (costs.TryGetValue(b, out var known)) return known;
             if (!visiting.Add(b)) throw new InvalidDataException($"函数「{b.Name}」存在递归调用。");
-            ValidatePins(b);
+            ValidatePins(b, library);
             int steps = b.Nodes.Count;
             foreach (var n in b.Nodes)
             {

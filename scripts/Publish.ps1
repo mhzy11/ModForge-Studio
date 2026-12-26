@@ -18,5 +18,6 @@ if($process.ExitCode -ne 0 -or (Get-Content "$check/generated/result.txt" -Raw) 
 Copy-Item -LiteralPath "$check/generated/PocketOrder.mfs" -Destination $release -Force
 Copy-Item -LiteralPath "$check/generated/OrganizeBag.mfn" -Destination $release -Force
 Copy-Item -LiteralPath "$check/generated/sharp_shift.mfs","$check/generated/held_demo.mfs" -Destination $release -Force
+Copy-Item -LiteralPath "$check/generated/method_demo.mfs","$check/generated/SlotCount.mfn" -Destination $release -Force
 Write-Output "Verified $exe"
 Write-Output "CheckRoot=$check/generated"

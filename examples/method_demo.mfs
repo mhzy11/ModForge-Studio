@@ -1,0 +1,280 @@
+{
+  "Format": 7,
+  "Behaviors": [
+    {
+      "Input": 0,
+      "Output": 0,
+      "Name": "\u8BFB\u53D6\u5FEB\u6377\u680F\u7269\u54C1\u6570\u91CF",
+      "Enabled": true,
+      "Nodes": [
+        {
+          "MethodKey": "",
+          "Arguments": [],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 1,
+          "Kind": "KeyPressed",
+          "X": 48,
+          "Y": 52,
+          "Next": 2,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "net.minecraft.world.entity.player.Player#getInventory()Lnet/minecraft/world/entity/player/Inventory;",
+          "Arguments": [
+            {
+              "Source": 1,
+              "Value": ""
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 2,
+          "Kind": "Method",
+          "X": 302,
+          "Y": 52,
+          "Next": 3,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "net.minecraft.world.entity.player.Inventory#getItem(I)Lnet/minecraft/world/item/ItemStack;",
+          "Arguments": [
+            {
+              "Source": 2,
+              "Value": ""
+            },
+            {
+              "Source": null,
+              "Value": "0"
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 3,
+          "Kind": "Method",
+          "X": 556,
+          "Y": 52,
+          "Next": 7,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "net.minecraft.world.item.ItemStack#getCount()I",
+          "Arguments": [
+            {
+              "Source": 3,
+              "Value": ""
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 4,
+          "Kind": "Method",
+          "X": 48,
+          "Y": 564,
+          "Next": 5,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "net.minecraft.util.Mth#clamp(III)I",
+          "Arguments": [
+            {
+              "Source": 4,
+              "Value": "0"
+            },
+            {
+              "Source": null,
+              "Value": "0"
+            },
+            {
+              "Source": null,
+              "Value": "64"
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 5,
+          "Kind": "Method",
+          "X": 302,
+          "Y": 564,
+          "Next": 6,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "",
+          "Arguments": [],
+          "Second": null,
+          "Hotbar": false,
+          "Data": 5,
+          "Id": 6,
+          "Kind": "Message",
+          "X": 556,
+          "Y": 564,
+          "Next": null,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u5FEB\u6377\u680F\u7B2C\u4E00\u683C \u00B7 {value} \u4EF6\uFF08\u4E0A\u9650 64\uFF09"
+        },
+        {
+          "MethodKey": "net.minecraft.world.item.ItemStack#isEmpty()Z",
+          "Arguments": [
+            {
+              "Source": 3,
+              "Value": ""
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 7,
+          "Kind": "Method",
+          "X": 48,
+          "Y": 308,
+          "Next": 8,
+          "Otherwise": 4,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "net.minecraft.network.chat.Component#literal(Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;",
+          "Arguments": [
+            {
+              "Source": null,
+              "Value": "\u5FEB\u6377\u680F\u7B2C\u4E00\u683C\u4E3A\u7A7A"
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 8,
+          "Kind": "Method",
+          "X": 302,
+          "Y": 308,
+          "Next": 9,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        },
+        {
+          "MethodKey": "net.minecraft.world.entity.player.Player#displayClientMessage(Lnet/minecraft/network/chat/Component;Z)V",
+          "Arguments": [
+            {
+              "Source": 1,
+              "Value": ""
+            },
+            {
+              "Source": 8,
+              "Value": ""
+            },
+            {
+              "Source": null,
+              "Value": "true"
+            }
+          ],
+          "Second": null,
+          "Hotbar": false,
+          "Data": null,
+          "Id": 9,
+          "Kind": "Method",
+          "X": 556,
+          "Y": 308,
+          "Next": null,
+          "Otherwise": null,
+          "Amount": 16,
+          "Diagonal": false,
+          "Key": 82,
+          "Target": 0,
+          "Variable": "",
+          "Value": 0,
+          "Comparison": 0,
+          "Merge": true,
+          "ByCount": false,
+          "Text": "\u4F60\u597D\uFF0C{player}\uFF01"
+        }
+      ]
+    }
+  ],
+  "Name": "Method Demo",
+  "Id": "method_demo",
+  "Loader": "Fabric",
+  "Items": [],
+  "Variables": []
+}

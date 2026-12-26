@@ -221,6 +221,7 @@ public partial class BlueprintView : UserControl
             NodeKind.PlayerTick => "在服务端每隔指定游戏刻执行一次，跳过死亡和旁观玩家。",
             _ => JavaNodes.Specs.TryGetValue(n.Kind, out var spec) ? spec.Java + "\n" + spec.Help : "为触发事件的玩家增加经验值。"
         };
+        if (n.Method is JavaMethod api) Description.Text = api.Owner + "." + api.Name + "\n" + (api.Static ? "静态" : "实例") + "  →  " + api.Result;
         ShowParameters(n);
         Numeric.Visibility = VisibleIf(n.Kind is NodeKind.PlayerTick or NodeKind.Chain or NodeKind.Experience or NodeKind.HealthBelow);
         ValueLabel.Text = n.Kind == NodeKind.PlayerTick ? "间隔（刻）" : n.Kind == NodeKind.Chain ? "额外采集上限" : n.Kind == NodeKind.HealthBelow ? "生命值阈值" : "经验值";
@@ -244,7 +245,10 @@ public partial class BlueprintView : UserControl
         Check(); Draw();
     }
     void Add(object sender, RoutedEventArgs e) => Insert((NodeKind)((Button)sender).Tag);
-    void Insert(NodeKind kind, Behavior? fn = null, Point? position = null)
+    public bool CanInsertMethod => flow != null && Problem == "" && flow.Nodes.Count < 64;
+    internal void InsertMethod(JavaMethod method) => Insert(NodeKind.Method, method: method);
+    static int CardHeight(FlowNode n) => HeightCard + n.Arguments.Count * 24;
+    void Insert(NodeKind kind, Behavior? fn = null, Point? position = null, JavaMethod? method = null)
     {
         if (flow == null) { Tip.Text = "请先新建一个全局行为。"; return; }
         if (Problem != "") return;
@@ -255,6 +259,12 @@ public partial class BlueprintView : UserControl
         int id = 1;
         while (flow.Nodes.Any(n => n.Id == id)) id++;
         var node = new FlowNode { Kind = kind, Id = id, X = Math.Min(prev.X + 236, 3950), Y = prev.Y };
+        if (method != null)
+        {
+            var fresh = method.Create(); node.MethodKey = method.Key; node.Arguments = fresh.Arguments;
+            if (method.Inputs.Length > 0 && MethodCatalog.All.Accepts(project, flow, prev, method.Inputs[0].Type))
+                node.Arguments[0].Source = prev.Id;
+        }
         if (JavaNodes.Specs.GetValueOrDefault(kind)?.DefaultId is string initial) node.Text = initial;
         if (node.UsesVariable)
         {
@@ -274,7 +284,7 @@ public partial class BlueprintView : UserControl
                 node.Y = (int)Math.Clamp(p.Y - HeightCard / 2, 0, 2600);
             }
         }
-        for (int i = 0; flow.Nodes.Any(n => Math.Abs(n.X - node.X) < 200 && Math.Abs(n.Y - node.Y) < 132); i++)
+        for (int i = 0; flow.Nodes.Any(n => Math.Abs(n.X - node.X) < 200 && node.Y < n.Y + CardHeight(n) + 16 && node.Y + CardHeight(node) + 16 > n.Y); i++)
         { node.X = 42 + i % 5 * 236; node.Y = 55 + i / 5 * 160; }
         flow.Nodes.Add(node);
         if (prev.Kind != NodeKind.Return && (source != null || prev.Next == null)) flow.Connect(prev, no, node.Id);
@@ -351,7 +361,7 @@ public partial class BlueprintView : UserControl
     {
         if (flow == null || Stage.ActualWidth < 2 || Stage.ActualHeight < 2) return;
         int left = flow.Nodes.Min(n => n.X), top = flow.Nodes.Min(n => n.Y);
-        double w = flow.Nodes.Max(n => n.X) + WidthCard - left, h = flow.Nodes.Max(n => n.Y) + HeightCard - top;
+        double w = flow.Nodes.Max(n => n.X) + WidthCard - left, h = flow.Nodes.Max(n => n.Y + CardHeight(n)) - top;
         scale = Math.Clamp(Math.Min((Stage.ActualWidth - 94) / w, (Stage.ActualHeight - 96) / h), .08, 1.14);
         offsetX = (Stage.ActualWidth - w * scale) / 2 - left * scale;
         offsetY = (Stage.ActualHeight - h * scale) / 2 - top * scale;
@@ -378,11 +388,11 @@ public partial class BlueprintView : UserControl
         Wires.Children.Clear();
         if (flow == null) return;
         foreach (var dst in flow.Nodes)
-            foreach (bool second in new[] { false, true })
+            foreach (int port in Enumerable.Range(-2, dst.Arguments.Count + 2))
             {
-                if (flow.Nodes.FirstOrDefault(x => x.Id == (second ? dst.Second : dst.Data)) is not FlowNode src) continue;
+                if (flow.Nodes.FirstOrDefault(x => x.Id == (port < 0 ? (port == -1 ? dst.Second : dst.Data) : dst.Arguments[port].Source)) is not FlowNode src) continue;
                 var startPoint = new Point(src.X + WidthCard, src.Y + 19);
-                var endPoint = new Point(dst.X, dst.Y + (second ? 44 : 19));
+                var endPoint = new Point(dst.X, dst.Y + (port < 0 ? (port == -1 ? 44 : 19) : HeightCard + 11 + port * 24));
                 var curve = new PathFigure { StartPoint = startPoint };
                 if (endPoint.X > startPoint.X)
                     curve.Segments.Add(new BezierSegment(new(startPoint.X + 42, startPoint.Y), new(endPoint.X - 42, endPoint.Y), endPoint, true));
@@ -421,7 +431,7 @@ public partial class BlueprintView : UserControl
                 }
                 else
                 {
-                    var mid = Math.Abs(n.Y - to.Y) > HeightCard ? (n.Y + to.Y + HeightCard) * .5 : Math.Max(n.Y, to.Y) + HeightCard + 30;
+                    var mid = Math.Abs(n.Y - to.Y) > HeightCard ? (n.Y + to.Y + (n.Y < to.Y ? CardHeight(n) : CardHeight(to))) * .5 : Math.Max(n.Y + CardHeight(n), to.Y + CardHeight(to)) + 26;
                     path.Segments.Add(new BezierSegment(new(x + 38, y), new(x + 38, mid), new(x, mid), true));
                     path.Segments.Add(new LineSegment(new(a, mid), true));
                     path.Segments.Add(new BezierSegment(new(a - 38, mid), new(a - 38, b), new(a, b), true));
@@ -442,7 +452,7 @@ public partial class BlueprintView : UserControl
                 Tag = node,
                 CornerRadius = new CornerRadius(9),
                 Width = WidthCard,
-                Height = HeightCard,
+                Height = CardHeight(node),
                 Background = ColorOf("#232934"),
                 BorderThickness = new Thickness(1.8),
                 BorderBrush = selected == node ? tint : ColorOf("#485261"),
@@ -468,7 +478,7 @@ public partial class BlueprintView : UserControl
                 }, x, y);
             }
             Put(new Border { Width = WidthCard - 4, Height = 36, CornerRadius = new CornerRadius(7, 7, 0, 0), Background = tint, Opacity = .13 }, 0, 0);
-            Caption(node.UsesVariable ? "x   变量" : node.Kind is NodeKind.Call or NodeKind.Function ? "ƒ   函数" : node.Event ? "⚡  事件" : node.Condition ? "◆  条件" : "▶  动作", 12, 8, 13, tint, 115);
+            Caption(node.Method != null ? (node.Method.Static ? "J   静态方法" : "J   实例方法") : node.UsesVariable ? "x   变量" : node.Kind is NodeKind.Call or NodeKind.Function ? "ƒ   函数" : node.Event ? "⚡  事件" : node.Condition ? "◆  条件" : "▶  动作", 12, 8, 13, tint, 115);
             Caption($"#{node.Id:00}", 142, 9, 12, tint, 39);
             var definition = node.Kind == NodeKind.Call ? project.Function(node.Target) : null;
             Caption(definition?.Name ?? node.Title, 15, 47, 16, Brushes.White, 136);
@@ -493,9 +503,11 @@ public partial class BlueprintView : UserControl
                 port.MouseRightButtonDown += (_, e) => { e.Handled = true; Disconnect(node, no); };
             }
             if (node.Kind != NodeKind.Return) Port(false); if (node.Condition) Port(true);
-            void Socket(bool input, Pin type, bool second = false)
+            void Socket(bool input, Pin type, bool second = false, int index = -1)
             {
                 if (type == Pin.None) return;
+                var argument = index < 0 ? null : node.Arguments[index];
+                var spec = index < 0 ? null : node.Method!.Inputs[index];
                 var color = PinColor(type);
                 var box = new Border
                 {
@@ -504,19 +516,30 @@ public partial class BlueprintView : UserControl
                     CornerRadius = new CornerRadius(3),
                     BorderThickness = new Thickness(2),
                     BorderBrush = color,
-                    Background = (input ? (second ? node.Second : node.Data) != null : pin == node || flow.Nodes.Any(d => d.Data == node.Id || d.Second == node.Id)) ? color : ColorOf("#141920"),
-                    ToolTip = (input ? (second ? "B · " : "A · ") : "") + ModProject.TypeLabel(type) + (input ? "输入 · 右键断开" : "输出 · 点击后选择输入")
+                    Background = (input ? (argument != null ? argument.Source != null : (second ? node.Second : node.Data) != null) : pin == node || flow.Nodes.Any(d => d.Data == node.Id || d.Second == node.Id || d.Arguments.Any(a => a.Source == node.Id))) ? color : ColorOf("#141920"),
+                    ToolTip = spec?.Type ?? (!input ? node.Method?.Result : null) ?? (input ? (second ? "B · " : "A · ") : "") + ModProject.TypeLabel(type) + (input ? "输入 · 右键断开" : "输出 · 点击后选择输入")
                 };
-                Put(box, input ? -10 : WidthCard - 10, second ? 34 : 9);
+                Put(box, input ? -10 : WidthCard - 10, index >= 0 ? HeightCard + index * 24 + 1 : second ? 34 : 9);
                 box.MouseLeftButtonDown += (_, e) =>
                 {
                     e.Handled = true;
                     if (Problem != "") return;
                     if (!input) { EndLink(); pin = node; SelectNode(node); Tip.Text = "选择匹配的" + ModProject.TypeLabel(type) + "输入方块"; return; }
-                    if (pin == null || pin == node || project.Out(flow, pin) != type) { Tip.Text = "请先点击其他节点的同类型输出方块"; return; }
-                    if (second) node.Second = pin.Id; else node.Data = pin.Id; EndLink(); SelectNode(node); Edited();
+                    if (pin == null || pin == node || (spec != null ? !MethodCatalog.All.Accepts(project, flow, pin, spec.Type) : project.Out(flow, pin) != type)) { Tip.Text = "请先点击其他节点的同类型输出方块"; return; }
+                    if (argument != null) argument.Source = pin.Id; else if (second) node.Second = pin.Id; else node.Data = pin.Id; EndLink(); SelectNode(node); Edited();
                 };
-                box.MouseRightButtonDown += (_, e) => { e.Handled = true; if (Problem != "") return; EndLink(); if (input) { if (second) node.Second = null; else node.Data = null; Edited(); } SelectNode(node); };
+                box.MouseRightButtonDown += (_, e) => { e.Handled = true; if (Problem != "") return; EndLink(); if (input) { if (argument != null) argument.Source = null; else if (second) node.Second = null; else node.Data = null; Edited(); } SelectNode(node); };
+            }
+            if (node.Method is JavaMethod method)
+            {
+                for (int i = 0; i < node.Arguments.Count; i++)
+                {
+                    var arg = method.Inputs[i]; var link = node.Arguments[i]; var type = MethodCatalog.Output(arg.Type);
+                    Socket(true, type, index: i);
+                    string value = link.Source != null ? "#" + link.Source : arg.Default != null ? link.Value : "待接";
+                    Caption(arg.Label, 13, HeightCard + i * 24, 12, PinColor(type), 116);
+                    Caption(value, 131, HeightCard + i * 24, 12, Brushes.White, 45);
+                }
             }
             Socket(true, project.In(flow, node)); Socket(true, JavaNodes.Specs.GetValueOrDefault(node.Kind)?.B ?? Pin.None, true); Socket(false, project.Out(flow, node));
         }

@@ -131,7 +131,7 @@ internal static class Verification
         var v1 = JsonSerializer.Deserialize<ModProject>("""{"Format":1,"Name":"Old","Id":"old_mod"}""")!;
         v1.Validate();
         Require(v1.Behaviors.Count == 0);
-        foreach (var demo in new[] { ModProject.SharpShift(), ModProject.HeldDemo() })
+        foreach (var demo in new[] { ModProject.MethodDemo(), ModProject.SharpShift(), ModProject.HeldDemo() })
         {
             string saved = Path.Combine(root, demo.Id + ".mfs");
             demo.Save(saved);
@@ -153,6 +153,15 @@ internal static class Verification
         var table = panel.Children.OfType<DataGrid>().Single();
         table.ItemsSource = ApiBrowser.Query("LivingEntity getMainHandItem", default).Rows;
         table.SelectedIndex = 0;
+        Require(api.Chosen?.Name == "getMainHandItem");
+        var probe = new ModProject { Items = [], Behaviors = [new() { Name = "方法插入", Nodes = [new() { Id = 1, Kind = NodeKind.KeyPressed, X = 40, Y = 55 }] }] };
+        window.SetProject(probe, null);
+        board.InsertMethod(api.Chosen!);
+        Require(probe.Behaviors[0].Nodes[1].Arguments.Single().Source == 1);
+        probe.ValidateSymbols(true);
+        var overloads = ApiBrowser.Query("clamp", default, owner: "net.minecraft.util.Mth", eligible: Loader.Fabric).Rows.Where(r => r[3] == "clamp").ToList();
+        Require(overloads.Select(MethodCatalog.Key).Distinct().Count() >= 4);
+        Require(overloads.All(r => MethodCatalog.All.Get(MethodCatalog.Key(r)).Inputs.Length == 3));
         panel.Measure(size); panel.Arrange(new Rect(size)); panel.UpdateLayout();
         var apiImage = new RenderTargetBitmap(1260, 760, 96, 96, PixelFormats.Pbgra32);
         apiImage.Render(panel);
@@ -196,6 +205,23 @@ internal static class Verification
             try { action(); throw new InvalidOperationException("Invalid graph accepted"); }
             catch (InvalidDataException) { }
         }
+        var demo7 = ModProject.MethodDemo();
+        var demoFlow = demo7.Behaviors.Single();
+        var apiFn = NodePackage.Extract(demo7, demoFlow);
+        Require(apiFn.Input == Pin.Player);
+        var portable = Path.Combine(root, "SlotCount.mfn");
+        NodePackage.Save(demo7, apiFn, portable);
+        var loadedFn = NodePackage.Import(demo7, portable);
+        Require(loadedFn.Nodes[4].Arguments[2].Value == "64");
+        demo7.ValidateSymbols(true);
+        apiFn.Nodes[4].Arguments[1].Value = "0); unexpected(";
+        Reject(() => demo7.ValidateSymbols(true));
+        apiFn.Nodes[4].Arguments[1].Value = "0";
+        apiFn.Nodes[2].Arguments[0].Source = 1;
+        Reject(() => demo7.ValidateSymbols(true));
+        apiFn.Nodes[2].Arguments[0].Source = 2;
+        apiFn.Nodes[4].MethodKey += "x";
+        Reject(() => demo7.Validate());
         var broken = ModProject.SharpShift();
         broken.Behaviors[0].Nodes[17].Second = 3;
         Reject(() => broken.ValidateSymbols(true));
